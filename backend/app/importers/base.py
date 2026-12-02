@@ -1,17 +1,21 @@
 """Shared parts of the importers: HTTP access to the source, matching users, and the registry of imported objects
 (import_links) that makes running the same import again update what is there instead of duplicating it."""
 import logging
+import re
 import uuid
 from datetime import date, datetime
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from .. import attachments
 from ..models import (
     CLOSED,
     Activity,
+    Attachment,
     Comment,
     ImportJob,
     ImportLink,
@@ -76,6 +80,33 @@ class Remote:
             return r.json()
         except ValueError as e:
             raise SourceError(f"{url.split('?')[0]} did not return JSON (is the URL right?)") from e
+
+    def download(self, url: str, limit: int) -> tuple[attachments.Spooled, str | None]:
+        """A file of the source, up to limit bytes. Redirects are followed by hand so that the credentials go only
+        to the source's own host, not to the storage it redirects to (Plane hands out files from S3)."""
+        url = url if url.startswith(("http://", "https://")) else self.base + "/" + url.lstrip("/")
+        origin = urlsplit(self.base)[:2]
+        for _ in range(5):
+            own = urlsplit(url)[:2] == origin
+            try:
+                with self.client.stream("GET", url, auth=self.auth if own else None,
+                                        headers={**self.headers, "Accept": "*/*"} if own else {}) as r:
+                    if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                        url = urljoin(url, r.headers["location"])
+                        continue
+                    if r.status_code >= 300:
+                        raise SourceError(f"{r.status_code} from {url.split('?')[0]}")
+                    data = attachments.Spooled(limit)
+                    try:
+                        for chunk in r.iter_bytes():
+                            data.write(chunk)
+                    except BaseException:
+                        data.close()
+                        raise
+                    return data, r.headers.get("content-type")
+            except httpx.HTTPError as e:
+                raise SourceError(f"{url.split('?')[0]}: {e}") from e
+        raise SourceError(f"too many redirects from {url.split('?')[0]}")
 
     def close(self):
         self.client.close()
@@ -301,6 +332,55 @@ class Context:
         c.body, c.author_id = body or "(empty)", author.id if author else None
         self.db.flush()
         self.remember("comment", external_id, c.id)
+
+
+    def attachment(self, issue: Issue, remote: Remote, external_id, name: str, url: str | None, size=None,
+                   content_type: str | None = None, uploader: User | None = None,
+                   created_at: datetime | None = None) -> Attachment | None:
+        """Downloads a file once: a later run keeps what was imported (and what people deleted stays deleted).
+        A file that is too large or cannot be fetched is noted in the log; the import goes on."""
+        local = self.link("attachment", external_id)
+        if local:
+            att = self.db.get(Attachment, uuid.UUID(local))
+            return att if att is not None and att.issue_id == issue.id else None
+        limit = attachments.max_bytes()
+        if not url or (isinstance(size, int) and size > limit):
+            self.count("attachments_skipped")
+            self.say(f"{name}: {'no download link' if not url else 'larger than the attachment limit'}, skipped")
+            return None
+        try:
+            data, declared = remote.download(url, limit)
+        except attachments.TooLarge:
+            self.count("attachments_skipped")
+            self.say(f"{name}: larger than the attachment limit, skipped")
+            return None
+        except SourceError as e:
+            self.count("attachments_failed")
+            self.say(f"{name}: {e}")
+            return None
+        try:
+            att = attachments.store(self.db, issue, data, name, content_type or declared,
+                                    uploader.id if uploader else None, self.actor.id if self.actor else None,
+                                    created_at)
+        finally:
+            data.close()
+        self.remember("attachment", external_id, att.id)
+        self.count("attachments")
+        return att
+
+
+IMAGE_PLACEHOLDER = re.compile(r"\*\[image: ([^\]\n]+)\]\*")
+
+
+def inline_images(text: str, files: list[Attachment]) -> str:
+    """The converters leave *[image: name]* where the source showed an attached image; point it at the file."""
+    by_name = {a.name: a for a in files if a is not None and a.is_image}
+    by_lower = {k.lower(): a for k, a in by_name.items()}
+
+    def repl(m):
+        a = by_name.get(m.group(1).strip()) or by_lower.get(m.group(1).strip().lower())
+        return f"![{a.name}](/api/attachments/{a.id})" if a else m.group(0)
+    return IMAGE_PLACEHOLDER.sub(repl, text or "")
 
 
 def footer(source: str, ref: str, url: str, reporter_name: str | None) -> str:

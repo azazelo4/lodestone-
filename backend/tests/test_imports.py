@@ -11,6 +11,8 @@ from app.db import engine
 from app.importers import base
 from app.importers.convert import adf_to_md, html_to_md, wiki_to_md
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+
 
 class Fake:
     """Routes by path; a value is JSON or a function(request) -> JSON. Records requests."""
@@ -25,7 +27,8 @@ class Fake:
         h = self.routes.get(req.url.path)
         if h is None:
             return httpx.Response(404, json={"message": f"no route {req.url.path}"})
-        return httpx.Response(200, json=h(req) if callable(h) else h)
+        out = h(req) if callable(h) else h
+        return out if isinstance(out, httpx.Response) else httpx.Response(200, json=out)
 
 
 @pytest.fixture
@@ -63,12 +66,19 @@ GHOST = {"name": "ghost", "displayName": "Ghost User"}
 def jira_issues(title="Auth epic"):
     return [
         {"id": "1001", "key": "OPS-1", "fields": {
-            "summary": title, "description": "h2. Goal\n*SSO* for {{all}}", "issuetype": {"name": "Epic"},
+            "summary": title, "description": "h2. Goal\n*SSO* for {{all}}\n!arch.png|thumbnail!",
+            "issuetype": {"name": "Epic"},
             "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
             "priority": {"name": "Highest"}, "labels": ["backend"], "created": "2026-09-01T10:00:00.000+0500",
             "assignee": {"name": "akzhol.m", "emailAddress": "Akzhol@corp.local", "displayName": "Akzhol"},
             "reporter": GHOST, "components": [{"id": "1", "name": "Auth"}], "customfield_10010": [SPRINT],
-            "customfield_10020": 5}},
+            "customfield_10020": 5, "attachment": [
+                {"id": "501", "filename": "arch.png", "mimeType": "image/png", "size": len(PNG),
+                 "content": "https://jira.corp.local/secure/attachment/501/arch.png",
+                 "created": "2026-09-01T11:00:00.000+0500", "author": {"name": "akzhol.m",
+                                                                       "emailAddress": "akzhol@corp.local"}},
+                {"id": "502", "filename": "dump.bin", "size": 10 ** 9,
+                 "content": "https://jira.corp.local/secure/attachment/502/dump.bin"}]}},
         {"id": "1002", "key": "OPS-2", "fields": {
             "summary": "Login page", "description": None, "issuetype": {"name": "Story"},
             "status": {"name": "Done", "statusCategory": {"key": "done"}}, "priority": {"name": "Major"},
@@ -99,6 +109,8 @@ def jira_server(title="Auth epic"):
             {"id": "summary", "name": "Summary"}],
         "/rest/api/2/project": [{"id": "10000", "key": "OPS", "name": "Operations"}],
         "/rest/api/2/search": search,
+        "/secure/attachment/501/arch.png": lambda req: httpx.Response(200, content=PNG,
+                                                                      headers={"content-type": "image/png"}),
         "/rest/api/2/issue/1001/comment": {"comments": [
             {"id": "1", "author": GHOST, "body": "Looks *good*", "created": "2026-09-05T10:00:00.000+0500"}],
             "total": 1},
@@ -136,6 +148,13 @@ def test_jira_server_import_and_rerun(admin, akzhol, nurlan, fake):
                                                                                          "In Progress", 5)
     assert [a["username"] for a in epic["assignees"]] == ["akzhol"]  # matched by e-mail
     assert "## Goal" in epic["description"] and "**SSO** for `all`" in epic["description"]
+    [att] = admin.get("/api/issues/JIR-1/attachments").json()
+    assert (att["name"], att["is_image"], att["uploaded_by"]["username"]) == ("arch.png", True, "akzhol")
+    assert att["created_at"].startswith("2026-09-01T06:00") and admin.get(att["url"]).content == PNG
+    assert f"![arch.png](/api/attachments/{att['id']})" in epic["description"]  # the image shows in the text
+    file_call = next(c for c in f.calls if c.url.path.endswith("/arch.png"))
+    assert file_call.headers["authorization"].startswith("Basic ")
+    assert job["stats"]["attachments"] == 1 and job["stats"]["attachments_skipped"] == 1  # 1 GB is over the limit
     assert "*Jira: [OPS-1](https://jira.corp.local/browse/OPS-1) · Ghost User*" in epic["description"]
     assert epic["reporter"] is None and [x["name"] for x in epic["labels"]] == ["backend"]
     assert epic["created_at"].startswith("2026-09-01T05:00:00")
@@ -170,6 +189,8 @@ def test_jira_server_import_and_rerun(admin, akzhol, nurlan, fake):
     assert admin.get("/api/issues/JIR-1").json()["title"] == "Auth epic v2"
     assert len(admin.get("/api/issues/JIR-1/comments").json()) == 1
     assert len(admin.get("/api/projects/JIR/sprints").json()) == 1
+    assert [a["id"] for a in admin.get("/api/issues/JIR-1/attachments").json()] == [att["id"]]  # not twice
+    assert f"![arch.png](/api/attachments/{att['id']})" in admin.get("/api/issues/JIR-1").json()["description"]
 
 
 def test_jira_cloud_import(admin, fake):
@@ -277,6 +298,15 @@ def plane_api():
         b + "/modules/m1/module-issues/": {"results": [{"issue": "i1"}]},
         b + "/issues/": issues,
         b + "/issues/i1/comments/": [{"id": "cm1", "comment_html": "<p>ok</p>", "actor": "u1"}],
+        # Plane answers with a redirect to its S3; i2 has no attachments endpoint (older Plane)
+        b + "/issues/i1/issue-attachments/": [
+            {"id": "a1", "attributes": {"name": "spec.pdf", "size": 9, "type": "application/pdf"},
+             "asset_url": "/api/assets/v2/workspaces/acme/projects/p1/issues/i1/attachments/a1/", "created_by": "u2",
+             "created_at": "2026-10-02T10:00:00Z", "is_uploaded": True},
+            {"id": "a2", "attributes": {"name": "half.png"}, "asset_url": "/x", "is_uploaded": False}],
+        "/api/assets/v2/workspaces/acme/projects/p1/issues/i1/attachments/a1/": lambda req: httpx.Response(
+            302, headers={"location": "https://s3.corp.local/plane/a1.pdf?X-Amz-Signature=abc"}),
+        "/plane/a1.pdf": lambda req: httpx.Response(200, content=b"%PDF-1.7\n"),
         b + "/issues/i2/comments/": [],
     }
 
@@ -310,6 +340,14 @@ def test_plane_import(admin, akzhol, fake):
         "Landing", "in_progress", "akzhol", "New site")
     assert hero["module_ids"] == [mod["id"]]
     assert admin.get("/api/issues/SITE-1/comments").json()[0]["body"] == "ok"
+    [att] = admin.get("/api/issues/SITE-1/attachments").json()
+    assert (att["name"], att["content_type"], att["size"], att["uploaded_by"]) == ("spec.pdf", "application/pdf", 9,
+                                                                                    None)
+    assert admin.get(att["url"]).content == b"%PDF-1.7\n" and job["stats"]["attachments"] == 1
+    s3_call = next(c for c in f.calls if c.url.host == "s3.corp.local")
+    assert "x-api-key" not in s3_call.headers  # the Plane key is not sent to the storage it redirects to
+    assert any(c.url.host == "plane.corp.local" and "assets" in c.url.path and c.headers["x-api-key"] == "plane-key"
+               for c in f.calls)
     [lb] = admin.get("/api/projects/SITE/labels").json()
     assert lb["color"] == "#ff0000"
 

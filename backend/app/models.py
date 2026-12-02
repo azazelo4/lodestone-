@@ -284,6 +284,31 @@ class Issue(Base):
         return f"{self.project.key}-{self.number}"
 
 
+# raster images Lodestone recognised by their bytes: the only attachments a browser is allowed to show inline
+INLINE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
+
+
+class Attachment(Base):
+    """A file on an issue. The bytes are in the storage (storage.py) under storage_key, never under the user's name."""
+
+    __tablename__ = "attachments"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    issue_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("issues.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(127))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    storage_key: Mapped[str] = mapped_column(String(255))
+    uploaded_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    uploaded_by: Mapped[User | None] = relationship()
+
+    @property
+    def is_image(self) -> bool:
+        return self.content_type in INLINE_TYPES
+
+
 class Comment(Base):
     __tablename__ = "comments"
     id: Mapped[uuid.UUID] = uuid_pk()

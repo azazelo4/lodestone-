@@ -1,7 +1,7 @@
 """Plane (cloud or self-hosted) through its public REST API v1 with an API key (Profile settings -> API tokens).
 
 Imported: states, labels, members, work items (issues) with priority, assignees, dates and parent, cycles,
-modules and comments. Plane pages are not in the public API, so they are not imported.
+modules, comments and attachments. Plane pages are not in the public API, so they are not imported.
 """
 from datetime import date
 
@@ -131,6 +131,8 @@ class PlaneImport:
                 start_date=it.get("start_date"), due_date=it.get("target_date"),
                 completed_at=parse_dt(it.get("completed_at")))
             parents.append((issue, it.get("parent")))
+            if self.params.get("include_attachments", True):
+                self._attachments(issue, it["id"], who)
             if self.params.get("include_comments", True):
                 for c in _all(r, f"{base}/issues/{it['id']}/comments/"):
                     author, author_name = who(c.get("actor") or c.get("created_by"))
@@ -144,6 +146,19 @@ class PlaneImport:
             parent = ctx.linked(type(issue), "issue", parent_id) if parent_id else None
             issue.parent_id = parent.id if parent and parent.id != issue.id else None
         ctx.say(f"{done} issues imported")
+
+    def _attachments(self, issue, issue_id: str, who):
+        data = self.r.get(f"{self.base}/issues/{issue_id}/issue-attachments/", ok404=True)  # 404: old Plane
+        rows = data.get("results", []) if isinstance(data, dict) else data or []
+        for a in rows:
+            if a.get("is_uploaded") is False or a.get("deleted_at"):
+                continue  # the upload never finished in Plane
+            attrs = a.get("attributes") or {}
+            uploader, _ = who(a.get("created_by") or a.get("updated_by"))
+            url = a.get("asset_url") or a.get("asset")
+            url = url if isinstance(url, str) and (url.startswith(("http://", "https://", "/"))) else None
+            self.ctx.attachment(issue, self.r, a["id"], attrs.get("name") or f"file-{a['id']}", url,
+                                attrs.get("size"), attrs.get("type"), uploader, parse_dt(a.get("created_at")))
 
     def close(self):
         self.r.close()

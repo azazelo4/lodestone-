@@ -75,6 +75,19 @@ class Settings(BaseSettings):
     webhook_allow_private: bool = False  # allow webhooks to private/loopback addresses (on-prem Mattermost...)
     webhook_timeout: int = 10
 
+    # Attachments (files and screenshots on issues). local = a directory, mount a volume there (with several
+    # replicas it has to be shared: ReadWriteMany); s3 = any S3-compatible storage: MinIO, Ceph, AWS, Yandex...
+    attachments_storage: str = "local"  # local | s3
+    attachments_dir: str = "/data/attachments"
+    attachments_max_mb: int = 25  # per file; keep the ingress body limit (nginx: proxy-body-size) above it
+    s3_bucket: str = ""
+    s3_endpoint: str = ""  # https://minio.corp.local:9000; empty = AWS
+    s3_region: str = "us-east-1"
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    s3_prefix: str = "attachments/"
+    s3_path_style: bool = True  # MinIO and Ceph want path-style URLs
+
     login_max_failures: int = 5
     login_lock_minutes: int = 5
 

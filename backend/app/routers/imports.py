@@ -46,7 +46,8 @@ def start(body: ImportIn, db: Session = Depends(get_db), user: User = Depends(ca
     if busy:
         raise HTTPException(409, f"An import into {key} is already running")
     job = ImportJob(source=body.source, project_key=key, created_by_id=user.id,
-                    params={**_src(body), "remote": body.remote.strip(), "include_comments": body.include_comments},
+                    params={**_src(body), "remote": body.remote.strip(), "include_comments": body.include_comments,
+                            "include_attachments": body.include_attachments},
                     secrets=crypto.encrypt({"username": body.username.strip(), "token": body.token}),
                     status="queued", stats={}, log="")
     db.add(job)

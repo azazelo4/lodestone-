@@ -11,6 +11,7 @@ from ..deps import current_user, project_for
 from ..models import (
     CLOSED,
     Activity,
+    Attachment,
     Comment,
     Issue,
     IssueType,
@@ -34,6 +35,7 @@ from ..schemas import (
     IssueOut,
     IssuePatch,
 )
+from ..storage import delete_quietly
 
 router = APIRouter(prefix="/api", tags=["issues"])
 
@@ -339,8 +341,11 @@ def delete_issue(key: str, db: Session = Depends(get_db), user: User = Depends(c
     own = issue.reporter_id == user.id and rbac.ISSUES_EDIT in perms
     if rbac.ISSUES_DELETE not in perms and not own:
         raise HTTPException(403, "Only the reporter or a project admin can delete an issue")
+    # sub-tasks stay (parent is SET NULL); the issue's files go with it
+    files = list(db.scalars(select(Attachment.storage_key).where(Attachment.issue_id == issue.id)))
     db.delete(issue)
     db.commit()
+    delete_quietly(files)
 
 
 # ---------- comments / activity

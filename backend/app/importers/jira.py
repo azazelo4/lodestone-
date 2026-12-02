@@ -1,12 +1,13 @@
 """Jira Cloud (REST API v3, ADF descriptions) and Jira Server / Data Center (REST API v2, wiki markup).
 
 Imported: issues with type, status, priority, labels, assignee, reporter, dates, story points, parent (sub-tasks,
-epics), sprints as cycles, components as modules, and comments. Not imported: attachments, worklogs, history.
+epics), sprints as cycles, components as modules, comments and attachments (images in the text point to them).
+Not imported: worklogs, history.
 """
 import re
 
 from ..models import IssueType, Priority, StateCategory
-from .base import PAGE_SIZE, Context, Remote, SourceError, footer, parse_dt
+from .base import PAGE_SIZE, Context, Remote, SourceError, footer, inline_images, parse_dt
 from .convert import adf_to_md, wiki_to_md
 
 TYPES = {"epic": IssueType.epic, "bug": IssueType.bug, "story": IssueType.story, "user story": IssueType.story}
@@ -91,7 +92,7 @@ class JiraImport:
 
     def issues(self):
         fields = ["summary", "description", "issuetype", "status", "priority", "labels", "assignee", "reporter",
-                  "created", "resolutiondate", "duedate", "parent", "components"]
+                  "created", "resolutiondate", "duedate", "parent", "components", "attachment"]
         fields += [f for f in (self.f_sprint, self.f_points, self.f_epic) if f]
         jql = f'project = "{self.key}" ORDER BY created ASC'
         base = {"jql": jql, "fields": ",".join(fields), "maxResults": PAGE_SIZE}
@@ -171,11 +172,19 @@ class JiraImport:
                 completed_at=parse_dt(f.get("resolutiondate")))
             by_key[it["key"]] = it["id"]
             parents.append((issue, (f.get("parent") or {}).get("id"), f.get(self.f_epic) if self.f_epic else None))
+            files = []
+            if self.params.get("include_attachments", True):
+                for a in f.get("attachment") or []:
+                    uploader, _ = self.person(a.get("author"))
+                    files.append(ctx.attachment(issue, self.r, a["id"], a.get("filename") or f"file-{a['id']}",
+                                                a.get("content"), a.get("size"), a.get("mimeType"), uploader,
+                                                parse_dt(a.get("created"))))
+                issue.description = inline_images(issue.description, files)
             if self.params.get("include_comments", True):
                 for c in self.comments(it["id"]):
                     author, author_name = self.person(c.get("author"))
-                    ctx.comment(issue, f"{it['id']}/{c['id']}", self.text(c.get("body")), author, author_name,
-                                parse_dt(c.get("created")))
+                    ctx.comment(issue, f"{it['id']}/{c['id']}", inline_images(self.text(c.get("body")), files),
+                                author, author_name, parse_dt(c.get("created")))
             done += 1
             if done % 50 == 0:
                 ctx.say(f"{done} issues")

@@ -3,9 +3,9 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
-from .models import IssueType, Priority, StateCategory
+from .models import INLINE_TYPES, IssueType, Priority, StateCategory
 
 
 class ORM(BaseModel):
@@ -440,6 +440,25 @@ class CommentOut(ORM):
     edited_at: datetime | None
 
 
+class AttachmentOut(ORM):
+    id: uuid.UUID
+    name: str
+    content_type: str
+    size: int
+    uploaded_by: UserBrief | None
+    created_at: datetime
+
+    @computed_field
+    @property
+    def is_image(self) -> bool:
+        return self.content_type in INLINE_TYPES
+
+    @computed_field
+    @property
+    def url(self) -> str:
+        return f"/api/attachments/{self.id}"
+
+
 class ActivityOut(ORM):
     id: int
     field: str
@@ -559,6 +578,7 @@ class ImportIn(ImportSource):
     target_key: str = Field(min_length=2, max_length=10, pattern=r"^[A-Za-z][A-Za-z0-9]{1,9}$")
     target_name: str = Field(default="", max_length=200)  # used when the project is created
     include_comments: bool = True
+    include_attachments: bool = True
 
 
 class RemoteProject(BaseModel):

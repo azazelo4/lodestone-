@@ -2,6 +2,7 @@
 and an in-memory LDAP directory (ldap3 MOCK_SYNC)."""
 import functools
 import os
+import tempfile
 
 import pytest
 
@@ -15,6 +16,7 @@ os.environ.update({
     "LODESTONE_BASE_URL": "https://tracker.test",
     "LODESTONE_ADMIN_USERNAME": "admin",
     "LODESTONE_ADMIN_PASSWORD": "admin-password-1",
+    "LODESTONE_ATTACHMENTS_DIR": tempfile.mkdtemp(prefix="lodestone-files-"),
     "LODESTONE_LDAP_ENABLED": "true",
     "LODESTONE_LDAP_URL": "ldap://fake",
     "LODESTONE_LDAP_BIND_DN": "cn=svc,dc=corp,dc=local",
