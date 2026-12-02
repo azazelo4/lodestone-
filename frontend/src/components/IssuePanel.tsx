@@ -9,6 +9,7 @@ import {
   Avatar, Avatars, DueDate, Markdown, MultiPicker, PriorityIcon, StateDot, timeAgo, Toast,
 } from "./bits";
 import TimeLog from "./TimeLog";
+import Attachments, { AttachmentsApi, pasteFiles, useAttachments } from "./Attachments";
 
 const PRIORITIES: Priority[] = ["urgent", "high", "medium", "low", "none"];
 const TYPES: IssueType[] = ["task", "bug", "story", "epic"];
@@ -35,7 +36,9 @@ function AutoTitle({ value, onSave, disabled }: { value: string; onSave: (v: str
   );
 }
 
-function Description({ value, onSave, canEdit }: { value: string; onSave: (v: string) => Promise<void>; canEdit: boolean }) {
+function Description({ value, onSave, canEdit, files }: {
+  value: string; onSave: (v: string) => Promise<void>; canEdit: boolean; files: AttachmentsApi | null;
+}) {
   const { t } = useT();
   const [editing, setEditing] = useState(false);
   const [v, setV] = useState(value);
@@ -44,11 +47,12 @@ function Description({ value, onSave, canEdit }: { value: string; onSave: (v: st
     return (
       <div style={{ display: "grid", gap: 8 }}>
         <textarea className="textarea" autoFocus value={v} placeholder={t("issue.descriptionPh")} onChange={(e) => setV(e.target.value)}
+                  onPaste={pasteFiles(files, setV)}
                   onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { onSave(v).then(() => setEditing(false)); } }} />
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn primary sm" onClick={() => onSave(v).then(() => setEditing(false))}>{t("issue.save")}</button>
           <button className="btn sm" onClick={() => { setV(value); setEditing(false); }}>{t("issue.cancel")}</button>
-          <span className="hint" style={{ alignSelf: "center" }}>Ctrl+Enter</span>
+          <span className="hint" style={{ alignSelf: "center" }}>Ctrl+Enter{files ? ` · ${t("att.pasteHint")}` : ""}</span>
         </div>
       </div>
     );
@@ -68,6 +72,16 @@ function Description({ value, onSave, canEdit }: { value: string; onSave: (v: st
 
 function ActivityLine({ a }: { a: Activity }) {
   const { t, lang } = useT();
+  if (a.field === "attachment") {
+    return (
+      <div className="event">
+        <b>{a.actor?.display_name ?? "—"}</b>
+        <span>{t(a.new_value !== null ? "act.attachment.added" : "act.attachment.removed")}</span>
+        <span className="val">{a.new_value ?? a.old_value}</span>
+        <time dateTime={a.created_at} title={new Date(a.created_at).toLocaleString(lang)}>{timeAgo(a.created_at, lang)}</time>
+      </div>
+    );
+  }
   const key = `act.${a.field}` as TKey;
   const showValues = !["created", "description"].includes(a.field);
   const val = (v: string | null) => {
@@ -137,6 +151,8 @@ export function IssueBody({ issueKey, onChanged, onOpen, onDeleted, header }: {
   const [toast, setToast] = useState("");
   const [draft, setDraft] = useState("");
   const [newSub, setNewSub] = useState("");
+  const refreshActivity = useCallback(() => { api.activity(issueKey).then(setActs).catch(() => {}); }, [issueKey]);
+  const files = useAttachments(issueKey, refreshActivity);
 
   const load = useCallback(async () => {
     try {
@@ -232,7 +248,10 @@ export function IssueBody({ issueKey, onChanged, onOpen, onDeleted, header }: {
             </button>
           )}
           <AutoTitle value={issue.title} disabled={ro} onSave={(v) => patch({ title: v })} />
-          <Description value={issue.description} canEdit={!ro} onSave={(v) => patch({ description: v })} />
+          <Description value={issue.description} canEdit={!ro} onSave={(v) => patch({ description: v })}
+                       files={ctx.can("attachments.upload") ? files : null} />
+
+          <Attachments files={files} ctx={ctx} />
 
           <div className="section-h">
             {t("issue.subtasks")} {issue.subtasks.length > 0 && <span className="n num">{issue.subtasks_done}/{issue.subtasks_total}</span>}
@@ -264,6 +283,7 @@ export function IssueBody({ issueKey, onChanged, onOpen, onDeleted, header }: {
           {ctx.can("comments.create") && (
             <div className="composer">
               <textarea className="textarea" placeholder={t("issue.commentPh")} value={draft} onChange={(e) => setDraft(e.target.value)}
+                        onPaste={pasteFiles(ctx.can("attachments.upload") ? files : null, setDraft)}
                         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) sendComment(); }} />
               <div><button className="btn primary sm" disabled={!draft.trim()} onClick={sendComment}>{t("issue.comment")}</button></div>
             </div>

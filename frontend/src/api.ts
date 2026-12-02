@@ -51,7 +51,9 @@ export interface PageBrief { id: string; parent_id: string | null; title: string
 export interface Page extends PageBrief { body: string; created_at: string; updated_by: UserBrief | null }
 export type ImportKind = "jira" | "plane" | "confluence";
 export interface ImportSource { source: ImportKind; url: string; workspace: string; username: string; token: string }
-export interface ImportIn extends ImportSource { remote: string; target_key: string; target_name: string; include_comments: boolean }
+export interface ImportIn extends ImportSource {
+  remote: string; target_key: string; target_name: string; include_comments: boolean; include_attachments: boolean;
+}
 export interface RemoteProject { id: string; key: string; name: string }
 export interface ImportJob {
   id: string; source: ImportKind; status: "queued" | "running" | "done" | "failed";
@@ -131,6 +133,10 @@ export interface IssueDetail extends Issue {
   description: string; reporter: UserBrief | null; project_key: string; started_at: string | null; subtasks: Issue[];
 }
 export interface Comment { id: string; body: string; author: UserBrief | null; created_at: string; edited_at: string | null }
+export interface Attachment {
+  id: string; name: string; content_type: string; size: number; is_image: boolean; url: string;
+  uploaded_by: UserBrief | null; created_at: string;
+}
 export interface Activity {
   id: number; field: string; old_value: string | null; new_value: string | null; actor: UserBrief | null; created_at: string;
 }
@@ -260,6 +266,21 @@ export const api = {
   logTime: (issueKey: string, b: { minutes: number; work_date: string; note: string }) =>
     request<Worklog>("POST", `/issues/${issueKey}/worklogs`, b),
   deleteWorklog: (id: string) => request<void>("DELETE", `/worklogs/${id}`),
+  attachments: (issueKey: string) => request<Attachment[]>("GET", `/issues/${issueKey}/attachments`),
+  uploadAttachment: async (issueKey: string, file: Blob, name: string): Promise<Attachment> => {
+    // the raw file is the body: the server checks the size limit while it arrives
+    const res = await fetch(`/api/issues/${issueKey}/attachments${qs({ name })}`, {
+      method: "POST", credentials: "same-origin", body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      if (res.status === 401) onUnauthorized();
+      throw new ApiError(res.status, detail(data, res.status));
+    }
+    return data as Attachment;
+  },
+  deleteAttachment: (id: string) => request<void>("DELETE", `/attachments/${id}`),
 
   projects: () => request<Project[]>("GET", "/projects"),
   project: (key: string) => request<Project>("GET", `/projects/${key}`),

@@ -4,9 +4,14 @@ kind: Ingress
 metadata:
   name: {{ include "lodestone.fullname" . }}
   labels: {{- include "lodestone.labels" . | nindent 4 }}
-  {{- with .Values.ingress.annotations }}
-  annotations: {{- toYaml . | nindent 4 }}
-  {{- end }}
+  annotations:
+    {{- if and (eq .Values.ingress.className "nginx") (not (hasKey (.Values.ingress.annotations | default dict) "nginx.ingress.kubernetes.io/proxy-body-size")) }}
+    # nginx allows 1 MB bodies by default; uploads need the attachment limit plus a little
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ printf "%dm" (add .Values.attachments.maxMb 1) | quote }}
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- with .Values.ingress.tls }}

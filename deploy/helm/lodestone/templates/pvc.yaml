@@ -1,0 +1,17 @@
+{{- if and (eq .Values.attachments.storage "local") (not .Values.attachments.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "lodestone.filesClaim" . }}
+  labels: {{- include "lodestone.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep   # uninstalling the release does not delete the files
+spec:
+  accessModes: [{{ .Values.attachments.persistence.accessMode }}]
+  resources:
+    requests:
+      storage: {{ .Values.attachments.persistence.size }}
+  {{- with .Values.attachments.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}

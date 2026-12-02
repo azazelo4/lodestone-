@@ -109,6 +109,7 @@ kubectl -n lodestone create secret generic lodestone \
   --from-literal=ldap-bind-password='<svc-lodestone password>' \
   --from-literal=smtp-password='<SMTP password>'
 # with SSO also: --from-literal=oidc-client-secret='<client secret>'
+# attachments in MinIO/S3: --from-literal=s3-access-key='<key>' --from-literal=s3-secret-key='<secret>'
 ```
 
 | Key | Required | What it is |
@@ -119,6 +120,7 @@ kubectl -n lodestone create secret generic lodestone \
 | `admin-password` | no | Local admin for when AD is down |
 | `ldap-bind-password`, `oidc-client-secret`, `smtp-password` | no | Directory, SSO and mail passwords |
 | `setup-token` | no | First-start wizard token, when neither an admin nor LDAP/SSO is configured |
+| `s3-access-key`, `s3-secret-key` | no | Access to the attachments bucket, when files are kept in S3/MinIO |
 
 Keep `secret-key` and `encryption-key` in your secret store: you need them to move or restore the installation.
 
@@ -134,7 +136,14 @@ Start from [deploy/examples/values-prod.yaml](../deploy/examples/values-prod.yam
 - `image.repository` and `image.tag`;
 - `ingress.host` and TLS (a cert-manager issuer or `secretName` of an existing certificate);
 - the AD settings: `url`, `bindDn`, `userBase`, `allowedGroup`, `adminGroup`;
-- SMTP `host` and `from`, and `notifications.lang`.
+- SMTP `host` and `from`, and `notifications.lang`;
+- where attachments are kept (`attachments`, see below).
+
+**Attachments.** Two options:
+- `attachments.storage: s3` with a bucket in MinIO, Ceph RGW or AWS (`s3.bucket`, `s3.endpoint`). The best choice with several replicas.
+- `attachments.storage: local`: the chart creates the PVC `lodestone-files`. With `replicaCount` above 1 it has to be ReadWriteMany (NFS, CephFS), or pods on different nodes will not start. With ReadWriteOnce use `replicaCount: 1`.
+
+`attachments.maxMb` is the per-file limit (25 MB). The chart raises `proxy-body-size` for ingress-nginx unless `ingress.annotations` already sets it; raise the limit on any other proxy in front of the cluster too.
 
 For SSO (Keycloak, Entra ID, ADFS) set `auth.oidc.enabled: true`, `issuer` and `clientId`, and register this redirect URI at the identity provider:
 
@@ -189,7 +198,7 @@ kubectl -n lodestone logs deploy/lodestone -c app | grep "Setup token"
 
 ## Step 11. Backups
 
-Pods keep no state: back up PostgreSQL (pg_dump, pgBackRest or your operator) and the `lodestone` Secret.
+Data is in PostgreSQL, attachment files in the bucket or on the `lodestone-files` volume. Back up the database (pg_dump, pgBackRest or your operator), the files (bucket versioning or replication, volume snapshots) and the `lodestone` Secret.
 
 ```bash
 pg_dump "postgresql://lodestone:<password>@pg.corp.local/lodestone" -Fc -f lodestone-$(date +%F).dump

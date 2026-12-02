@@ -9,7 +9,8 @@ const NAMES: Record<ImportKind, string> = { jira: "Jira", plane: "Plane", conflu
 const PLACEHOLDER: Record<ImportKind, string> = {
   jira: "https://jira.corp.local", plane: "https://plane.corp.local", confluence: "https://acme.atlassian.net/wiki",
 };
-const STAT_KEYS = ["issues", "issues_updated", "comments", "cycles", "modules", "labels", "states", "members", "pages", "pages_updated"];
+const STAT_KEYS = ["issues", "issues_updated", "comments", "cycles", "modules", "labels", "states", "members", "pages", "pages_updated",
+  "attachments", "attachments_skipped", "attachments_failed"];
 
 function suggestKey(s: string) {
   const k = s.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^[0-9]+/, "").slice(0, 10);
@@ -27,6 +28,7 @@ function ImportForm({ onStarted }: { onStarted: () => void }) {
   const [name, setName] = useState("");
   const [existing, setExisting] = useState("");
   const [comments, setComments] = useState(true);
+  const [files, setFiles] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -56,7 +58,8 @@ function ImportForm({ onStarted }: { onStarted: () => void }) {
   });
   const start = () => call(async () => {
     await api.startImport({ ...src, url: src.url.trim(), remote: src.source === "plane" ? pick : remote!.find((r) => r.id === pick)!.key,
-                            target_key: into === "new" ? key : existing, target_name: name, include_comments: comments });
+                            target_key: into === "new" ? key : existing, target_name: name, include_comments: comments,
+                            include_attachments: files });
     setRemote(null);
     setPick("");
     setSrc({ ...src, token: "" });
@@ -126,7 +129,10 @@ function ImportForm({ onStarted }: { onStarted: () => void }) {
               <span className="hint">{t("imp.rerun")}</span></label>
           )}
           {src.source !== "confluence" && (
-            <label className="check"><input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} />{t("imp.comments")}</label>
+            <>
+              <label className="check"><input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} />{t("imp.comments")}</label>
+              <label className="check"><input type="checkbox" checked={files} onChange={(e) => setFiles(e.target.checked)} />{t("imp.attachments")}</label>
+            </>
           )}
           <div><button className="btn primary" disabled={busy || !target || !pick} onClick={start}>{t("imp.start")}</button></div>
         </>

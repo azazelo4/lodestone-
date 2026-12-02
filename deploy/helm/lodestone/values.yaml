@@ -9,7 +9,7 @@ workers: 2              # uvicorn workers per pod
 
 # Session signing key and DB URL go to a Secret. Use existingSecret in production
 # (keys: secret-key, database-url, ldap-bind-password, admin-password, oidc-client-secret,
-#  encryption-key, setup-token, smtp-password; all but the first two are optional).
+#  encryption-key, setup-token, smtp-password, s3-access-key, s3-secret-key; all but the first two are optional).
 existingSecret: ""
 secretKey: ""           # random 32+ chars; required when existingSecret is empty
 encryptionKey: ""       # encrypts provider secrets in the DB; empty = derived from secretKey
@@ -70,6 +70,24 @@ notifications:
     separate: false     # true = a separate Deployment sends notifications; web pods stop doing it
     replicas: 1
 
+# Files and screenshots attached to issues (and files brought over by imports).
+attachments:
+  maxMb: 25             # per file; the nginx ingress body limit is raised to match
+  storage: local        # local = a PersistentVolumeClaim; s3 = an S3-compatible bucket (MinIO, Ceph, AWS...)
+  persistence:          # storage: local. With replicaCount > 1 the volume has to be ReadWriteMany (NFS, CephFS...)
+    existingClaim: ""
+    size: 20Gi
+    storageClass: ""
+    accessMode: ReadWriteMany
+  s3:                   # storage: s3. Recommended with several replicas
+    bucket: ""
+    endpoint: ""        # https://minio.corp.local:9000; empty = AWS
+    region: us-east-1
+    prefix: attachments/
+    pathStyle: true     # MinIO and Ceph RGW
+    accessKey: ""       # go to the Secret (keys s3-access-key, s3-secret-key); empty = the pod's IAM role
+    secretKey: ""
+
 ingress:
   enabled: true
   className: nginx
@@ -87,6 +105,7 @@ resources:
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 10001
+  fsGroup: 10001        # makes the attachments volume writable
 nodeSelector: {}
 tolerations: []
 affinity: {}

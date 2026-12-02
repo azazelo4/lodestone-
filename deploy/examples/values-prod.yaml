@@ -45,13 +45,21 @@ notifications:
     from: Lodestone <tracker@corp.local>
   allowPrivateWebhooks: true            # messengers inside the corporate network (Mattermost, Rocket.Chat)
 
+attachments:
+  maxMb: 25
+  storage: s3            # or local + a ReadWriteMany volume (persistence.storageClass)
+  s3:
+    bucket: lodestone
+    endpoint: https://minio.corp.local:9000
+    prefix: attachments/  # keys s3-access-key / s3-secret-key are in the Secret
+
 ingress:
   enabled: true
   className: nginx
   host: tracker.corp.local
   annotations:
     cert-manager.io/cluster-issuer: corp-ca-issuer
-    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+    nginx.ingress.kubernetes.io/proxy-body-size: 26m   # attachments.maxMb + 1
   tls:
     - secretName: lodestone-tls
       hosts: [tracker.corp.local]

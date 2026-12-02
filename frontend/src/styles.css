@@ -520,3 +520,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .worklog-form { grid-template-columns: 1fr 1fr; }
   .fin-form .field.wide { grid-column: auto; }
 }
+
+/* attachments */
+.att-section { border-radius: var(--r); transition: background 0.12s, outline-color 0.12s; outline: 2px dashed transparent; outline-offset: 4px; }
+.att-section.over { background: var(--accent-wash); outline-color: var(--accent); }
+.att-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
+.att { position: relative; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; display: grid; }
+.att-thumb { display: grid; place-items: center; height: 92px; background: var(--surface-2); color: var(--muted); }
+.att-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.att-ext { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 4px 8px; background: var(--surface); }
+.att-meta { display: grid; gap: 2px; padding: 6px 8px 8px; min-width: 0; }
+.att-name { color: var(--ink); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att-name:hover { color: var(--accent); }
+.att-del { position: absolute; top: 4px; right: 4px; background: var(--surface); opacity: 0; }
+.att:hover .att-del, .att-del:focus-visible { opacity: 1; }
+@media (hover: none) { .att-del { opacity: 1; } }
+.att-empty { border: 1px dashed var(--line-strong); border-radius: var(--r); padding: 14px; text-align: center; cursor: pointer; }
+.att-empty:hover { border-color: var(--accent); color: var(--ink-2); }
+.md img { max-width: 100%; max-height: 360px; height: auto; border-radius: var(--r-sm); border: 1px solid var(--line); }

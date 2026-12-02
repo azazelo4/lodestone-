@@ -9,3 +9,8 @@ Lodestone is starting.
 {{- end }}
 
   Migrations run in the "migrate" init container on every rollout.
+{{- if and (eq .Values.attachments.storage "local") (gt (int .Values.replicaCount) 1) (ne .Values.attachments.persistence.accessMode "ReadWriteMany") }}
+
+  WARNING: {{ .Values.replicaCount }} replicas share the attachments volume, but its access mode is
+  {{ .Values.attachments.persistence.accessMode }}. Use ReadWriteMany storage or attachments.storage=s3.
+{{- end }}

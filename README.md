@@ -19,6 +19,7 @@ A self-hosted issue tracker for small engineering and ops teams. You sign in wit
   - sub-issues and epics;
   - status, priority, assignees, labels, start and due dates, estimate;
   - Markdown descriptions and comments;
+  - attachments: files and screenshots, pasted with Ctrl+V straight into the text or dropped onto the issue;
   - a full change history.
 - **Kanban board** with drag and drop, a **sortable list**, and a **"My work"** view across projects.
 - **Cycles**: time boxes of one or two weeks with a burndown, by issue count or by estimate. Open cycles cannot overlap; completing a cycle moves its unfinished issues to the next one.
@@ -26,7 +27,7 @@ A self-hosted issue tracker for small engineering and ops teams. You sign in wit
 - **Progress analytics** per project: cumulative flow by status, created vs completed per week, lead and cycle time (median and 85th percentile), workload per person, open issues by priority. Every chart has a table view.
 - **Finance** per project: a budget in money and hours, hourly rates per person with history, time logged on issues, other expenses (licenses, hardware, contractors), and plan vs actual with a forecast at the end date. Money is visible only to roles with `finance.view`; everyone else sees hours.
 - **Documentation** per project: Markdown pages in a tree, with preview, search by title and links between pages.
-- **Import from Jira, Plane and Confluence**: projects with issues, statuses, sprints, components or modules, epics, sub-tasks and comments; Confluence spaces become project documentation. Running an import again updates what it brought in before.
+- **Import from Jira, Plane and Confluence**: projects with issues, statuses, sprints, components or modules, epics, sub-tasks, comments and attachments; Confluence spaces become project documentation. Running an import again updates what it brought in before.
 - **Custom statuses** per project. Each status maps to a fixed category (backlog, todo, in progress, done, cancelled), so metrics keep working whatever names a team picks.
 - **Analytics-ready schema.** The `analytics.*` views give lead time, cycle time, age, overdue flags and state transitions to Power BI, Metabase or Grafana. No ETL needed.
 - **REST API** with OpenAPI docs at `/api/docs`. It accepts the session cookie or a `Bearer` token.
@@ -127,21 +128,31 @@ E-mail goes to the reporter, the assignees, earlier commenters and anyone mentio
 
 Messages are written to the `notification_outbox` table in the same transaction as the change and sent in the background with retries after 1, 5, 30, 120 and 360 minutes. Several replicas can send at once. To run sending as its own Deployment, set `NOTIFY_WORKER=false` on the web pods and start the image with the `worker` command. Webhooks to private IP addresses are blocked unless `WEBHOOK_ALLOW_PRIVATE=true`, so a project manager cannot use them to probe the internal network.
 
+### Attachments
+
+Files go into a directory (`ATTACHMENTS_STORAGE=local`, `ATTACHMENTS_DIR`, a volume) or into any S3-compatible bucket: MinIO, Ceph RGW, AWS (`ATTACHMENTS_STORAGE=s3`, `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_PREFIX`). With several replicas use S3 or a ReadWriteMany volume. A file may be up to `ATTACHMENTS_MAX_MB` (25 by default); the limit is checked while the upload arrives, and the reverse proxy has to allow bodies that large (the Helm chart sets it for ingress-nginx).
+
+- Anyone who can see the issue can see its files. Uploading needs the `attachments.upload` permission (admins and members by default); people delete their own files, project admins (`issues.delete`) any.
+- Only PNG, JPEG, GIF and WebP recognised by their bytes are shown in the browser. Everything else, SVG and HTML included, is downloaded, served with `Content-Security-Policy: sandbox`, and never runs as a page of the site. File names lose any path.
+- The API takes the file as the request body: `curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: image/png" --data-binary @shot.png "https://tracker/api/issues/OPS-12/attachments?name=shot.png"`.
+- Files are not in the database: back up the directory or the bucket together with PostgreSQL.
+
 ### Import from Jira, Plane and Confluence
 
 **Administration → Import** (permission `imports.run`, administrators only by default). Pick the source, enter its address and credentials, load the list of projects or spaces, and choose a new or an existing Lodestone project. The import runs in the background; the list below the form shows progress, what was created and the log.
 
 | Source | Address | Credentials | What comes over |
 |---|---|---|---|
-| Jira Cloud | `https://acme.atlassian.net` | e-mail + API token | issues, statuses, priorities, labels, assignees, sprints → cycles, components → modules, epics and sub-tasks → parents, story points → estimate, comments |
+| Jira Cloud | `https://acme.atlassian.net` | e-mail + API token | issues, statuses, priorities, labels, assignees, sprints → cycles, components → modules, epics and sub-tasks → parents, story points → estimate, comments, attachments |
 | Jira Server / Data Center | `https://jira.corp.local` | login + password, or only a personal access token | the same; descriptions in wiki markup are converted to Markdown |
-| Plane | `https://plane.corp.local` + workspace slug | API key | states, labels, work items, cycles, modules, parents, comments |
+| Plane | `https://plane.corp.local` + workspace slug | API key | states, labels, work items, cycles, modules, parents, comments, attachments |
 | Confluence Cloud | `https://acme.atlassian.net/wiki` | e-mail + API token | the page tree of a space with text, tables, code blocks and links between pages |
 | Confluence Server / Data Center | `https://wiki.corp.local` | login + password, or a personal access token | the same |
 
 - People are matched by e-mail, then by login, and become members of the project. Issues and comments of people who have no Lodestone account are kept, with their name in the text.
 - Every issue and page gets a link back to the original. Running the same import again updates titles, descriptions, statuses and comments instead of creating copies (the `import_links` table remembers what became what).
-- Not imported: attachments and images (a placeholder with the file name stays), worklogs, change history, Plane pages (they are not in Plane's public API).
+- Attachments are downloaded once (a file over the size limit is skipped and named in the log); images that Jira shows inside a description or comment point to the imported file. Confluence attachments are not imported yet: a placeholder with the file name stays.
+- Not imported: worklogs, change history, Plane pages (they are not in Plane's public API).
 - Credentials are stored encrypted only while the import runs and are deleted when it ends. Imports reach any address the server can, internal ones included, which is why the permission is for administrators.
 
 ### Active Directory example
@@ -229,7 +240,7 @@ The stack is FastAPI, SQLAlchemy 2, Alembic and ldap3 on the backend, and React 
 
 ## Roadmap
 
-- [ ] Attachments (S3 / MinIO)
+- [x] Attachments (local volume or S3 / MinIO), imported from Jira and Plane
 - [x] Cycles with burndown, modules, progress analytics
 - [ ] GitLab / GitHub integration: link MRs and commits by issue key
 - [x] Notifications: e-mail and messenger webhooks

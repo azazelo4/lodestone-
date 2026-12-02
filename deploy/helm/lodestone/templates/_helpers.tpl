@@ -33,9 +33,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   valueFrom: {secretKeyRef: {name: {{ include "lodestone.secretName" . }}, key: encryption-key, optional: true}}
 - name: LODESTONE_SETUP_TOKEN
   valueFrom: {secretKeyRef: {name: {{ include "lodestone.secretName" . }}, key: setup-token, optional: true}}
+- name: LODESTONE_S3_ACCESS_KEY
+  valueFrom: {secretKeyRef: {name: {{ include "lodestone.secretName" . }}, key: s3-access-key, optional: true}}
+- name: LODESTONE_S3_SECRET_KEY
+  valueFrom: {secretKeyRef: {name: {{ include "lodestone.secretName" . }}, key: s3-secret-key, optional: true}}
 {{- end -}}
 {{- define "lodestone.containerSecurity" -}}
 allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 capabilities: {drop: ["ALL"]}
+{{- end -}}
+
+{{- define "lodestone.filesClaim" -}}
+{{- .Values.attachments.persistence.existingClaim | default (printf "%s-files" (include "lodestone.fullname" .)) -}}
 {{- end -}}

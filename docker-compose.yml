@@ -54,7 +54,10 @@ services:
       LODESTONE_SMTP_PORT: "1025"
       LODESTONE_SMTP_SECURITY: none
       LODESTONE_SMTP_FROM: Lodestone <lodestone@example.org>
+      LODESTONE_ATTACHMENTS_DIR: /data/attachments   # or LODESTONE_ATTACHMENTS_STORAGE=s3 + LODESTONE_S3_*
+    volumes: [files:/data/attachments]
     restart: unless-stopped
 
 volumes:
   pgdata:
+  files:

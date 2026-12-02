@@ -28,7 +28,8 @@ COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./
 COPY --from=web /web/dist ./static
 COPY deploy/entrypoint.sh /entrypoint.sh
-RUN useradd -u 10001 -r -s /usr/sbin/nologin lodestone && chmod +x /entrypoint.sh
+RUN useradd -u 10001 -r -s /usr/sbin/nologin lodestone && chmod +x /entrypoint.sh \
+    && mkdir -p /data/attachments && chown 10001 /data/attachments
 USER 10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')"

@@ -41,6 +41,14 @@ data:
   LODESTONE_SMTP_USERNAME: {{ .Values.notifications.smtp.username | quote }}
   LODESTONE_SMTP_FROM: {{ .Values.notifications.smtp.from | quote }}
   LODESTONE_WEBHOOK_ALLOW_PRIVATE: {{ .Values.notifications.allowPrivateWebhooks | quote }}
+  LODESTONE_ATTACHMENTS_STORAGE: {{ .Values.attachments.storage | quote }}
+  LODESTONE_ATTACHMENTS_DIR: /data/attachments
+  LODESTONE_ATTACHMENTS_MAX_MB: {{ .Values.attachments.maxMb | quote }}
+  LODESTONE_S3_BUCKET: {{ .Values.attachments.s3.bucket | quote }}
+  LODESTONE_S3_ENDPOINT: {{ .Values.attachments.s3.endpoint | quote }}
+  LODESTONE_S3_REGION: {{ .Values.attachments.s3.region | quote }}
+  LODESTONE_S3_PREFIX: {{ .Values.attachments.s3.prefix | quote }}
+  LODESTONE_S3_PATH_STYLE: {{ .Values.attachments.s3.pathStyle | quote }}
   {{- if .Values.auth.ldap.caSecret }}
   LODESTONE_LDAP_CA_FILE: /etc/lodestone/ca/ca.crt
   {{- end }}

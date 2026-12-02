@@ -112,6 +112,7 @@ kubectl -n lodestone create secret generic lodestone \
   --from-literal=ldap-bind-password='<пароль svc-lodestone>' \
   --from-literal=smtp-password='<пароль SMTP>'
 # при SSO добавьте: --from-literal=oidc-client-secret='<secret из Keycloak>'
+# вложения в MinIO/S3: --from-literal=s3-access-key='<ключ>' --from-literal=s3-secret-key='<секрет>'
 ```
 
 | Ключ | Обязателен | Что это |
@@ -122,6 +123,7 @@ kubectl -n lodestone create secret generic lodestone \
 | `admin-password` | нет | Локальный админ на случай, если AD недоступен |
 | `ldap-bind-password`, `oidc-client-secret`, `smtp-password` | нет | Пароли для AD, SSO и почты |
 | `setup-token` | нет | Токен мастера первого запуска, если нет ни админа, ни LDAP/SSO |
+| `s3-access-key`, `s3-secret-key` | нет | Доступ к бакету для вложений, если они хранятся в S3/MinIO |
 
 Сохраните `secret-key` и `encryption-key` в хранилище секретов (Vault, Bitwarden): они понадобятся при переезде или восстановлении.
 
@@ -138,7 +140,14 @@ kubectl -n lodestone create secret generic corp-ca --from-file=ca.crt=./corp-roo
 - `ingress.host` и TLS: issuer cert-manager или `secretName` с готовым сертификатом;
 - параметры AD: `url`, `bindDn`, `userBase`, `allowedGroup`, `adminGroup`;
 - SMTP: `host` и `from`;
-- `notifications.lang: ru`, если письма должны быть на русском.
+- `notifications.lang: ru`, если письма должны быть на русском;
+- где хранить вложения (`attachments`, см. ниже).
+
+**Вложения.** Есть два варианта:
+- `attachments.storage: s3` и бакет в MinIO, Ceph RGW или AWS (`s3.bucket`, `s3.endpoint`). Это лучший выбор при нескольких репликах.
+- `attachments.storage: local`: чарт создаст PVC `lodestone-files`. При `replicaCount` больше 1 нужен том ReadWriteMany (NFS, CephFS), иначе поды на разных нодах не запустятся. С ReadWriteOnce ставьте `replicaCount: 1`.
+
+Лимит на файл задаёт `attachments.maxMb` (25 МБ). Для ingress-nginx чарт сам поднимает `proxy-body-size`, если он не задан в `ingress.annotations`; если перед кластером стоит ещё один прокси, поднимите лимит и там.
 
 Для SSO через Keycloak, Entra ID или ADFS поставьте `auth.oidc.enabled: true` и заполните `issuer` и `clientId`. У провайдера зарегистрируйте redirect URI:
 
@@ -193,7 +202,7 @@ kubectl -n lodestone logs deploy/lodestone -c app | grep "Setup token"
 
 ## Шаг 11. Бэкапы
 
-Все данные хранятся в PostgreSQL, у подов нет состояния. Достаточно бэкапить базу (pg_dump, pgBackRest или средства оператора) и Secret `lodestone`. Пример ежедневного дампа:
+Данные хранятся в PostgreSQL, файлы вложений в бакете или на томе `lodestone-files`. Бэкапить нужно базу (pg_dump, pgBackRest или средства оператора), вложения (версионирование или репликация бакета, снапшоты тома) и Secret `lodestone`. Пример ежедневного дампа:
 
 ```bash
 pg_dump "postgresql://lodestone:<пароль>@pg.corp.local/lodestone" -Fc -f lodestone-$(date +%F).dump

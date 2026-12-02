@@ -46,12 +46,19 @@ spec:
           resources: {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            {{- if eq .Values.attachments.storage "local" }}
+            - {name: files, mountPath: /data/attachments}
+            {{- end }}
             {{- if .Values.auth.ldap.caSecret }}
             - {name: ca, mountPath: /etc/lodestone/ca, readOnly: true}
             {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if eq .Values.attachments.storage "local" }}
+        - name: files
+          persistentVolumeClaim: {claimName: {{ include "lodestone.filesClaim" . }}}
+        {{- end }}
         {{- if .Values.auth.ldap.caSecret }}
         - name: ca
           secret: {secretName: {{ .Values.auth.ldap.caSecret }}}
