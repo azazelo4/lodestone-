@@ -117,8 +117,9 @@ def test_complete_cycle_moves_unfinished(nurlan):
 def test_modules_crud_and_issue_links(akzhol, nurlan):
     p = _project(akzhol)
     akzhol.post("/api/projects/OPS/members", json={"user_id": _uid(nurlan), "role": "viewer"})
+    target = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()  # a fixed date would expire
     m = akzhol.post("/api/projects/OPS/modules", json={"name": "SSO", "lead_id": _uid(akzhol),
-                                                       "target_date": "2026-12-01"})
+                                                       "target_date": target})
     assert m.status_code == 201, m.text
     m = m.json()
     assert m["lead"]["username"] == "akzhol" and m["status"] == "planned"
@@ -151,7 +152,7 @@ def test_modules_crud_and_issue_links(akzhol, nurlan):
     assert akzhol.patch(f"/api/projects/OPS/modules/{m['id']}", json={"status": "nope"}).status_code == 422
 
     d = akzhol.get(f"/api/projects/OPS/modules/{m['id']}/progress").json()
-    assert d["progress"]["done"] == 1 and d["burndown"][-1]["date"] == "2026-12-01"
+    assert d["progress"]["done"] == 1 and d["burndown"][-1]["date"] == target
 
     # another project's module cannot be attached
     akzhol.post("/api/projects", json={"key": "WEB", "name": "Web"})

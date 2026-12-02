@@ -249,7 +249,7 @@ def module_progress(key: str, module_id: uuid.UUID, db: Session = Depends(get_db
     m = _module(db, p, module_id)
     rows = progress.issue_rows(db, [Issue.id.in_(select(issue_modules.c.issue_id)
                                                  .where(issue_modules.c.module_id == m.id))])
-    start, end = progress.default_range(m.start_date or m.created_at.date(), m.target_date, rows)
+    start, end = progress.default_range(m.start_date or progress._day(m.created_at), m.target_date, rows)
     return {"progress": progress.totals(rows), "start": start, "end": end,
             "burndown": progress.burndown(rows, start, end), "people": progress.people(db, rows)}
 

@@ -174,3 +174,9 @@ def test_analytics_views(nurlan):
         tr = c.execute(text("select from_category, to_category from analytics.state_transitions "
                             "order by changed_at")).all()
         assert [tuple(t) for t in tr] == [("backlog", "in_progress"), ("in_progress", "done")]
+
+
+def test_db_sessions_work_in_utc():
+    # PostgreSQL installed on Windows uses the local TimeZone; API timestamps must not depend on it
+    with engine().connect() as c:
+        assert c.execute(text("SHOW TimeZone")).scalar() == "UTC"
