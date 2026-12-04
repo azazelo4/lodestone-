@@ -486,6 +486,7 @@ export const api = {
       method: "POST", credentials: "same-origin", body: file,
       headers: { "Accept-Language": document.documentElement.lang || "en", "Content-Type": "application/octet-stream" },
     });
+    if (res.status === 401) onUnauthorized();
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new ApiError(res.status, detail(data, res.status));
     return data as { created: number; updated: number; unchanged: number; errors: string[] };

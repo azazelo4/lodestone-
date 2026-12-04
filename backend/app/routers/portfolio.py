@@ -703,6 +703,8 @@ def delete_contract(contract_id: uuid.UUID, request: Request, db: Session = Depe
                     user: User = Depends(current_user)):
     tr = pf.Tr(request)
     c, project = _contract(db, contract_id, user, tr, FINANCIER)
+    # the row lock makes a payment being added at the same time either visible to the count or fail cleanly
+    db.execute(select(Contract.id).where(Contract.id == c.id).with_for_update())
     n = db.scalar(select(func.count()).select_from(Payment).where(Payment.contract_id == c.id))
     if n:
         tr.fail(409, "contract_has_payments", n=n)
@@ -728,6 +730,9 @@ def payments(contract_id: uuid.UUID, request: Request, db: Session = Depends(get
 def add_payment(contract_id: uuid.UUID, body: PaymentIn, request: Request, db: Session = Depends(get_db),
                 user: User = Depends(current_user)):
     c, project = _contract(db, contract_id, user, pf.Tr(request), FINANCIER)
+    # waits for a delete of the contract in progress; then the contract is either still there or gone
+    if not db.scalar(select(Contract.id).where(Contract.id == c.id).with_for_update(read=True)):
+        raise HTTPException(404, "Contract not found")
     p = Payment(contract_id=c.id, created_by_id=user.id, **body.model_dump())
     db.add(p)
     db.flush()
@@ -772,6 +777,10 @@ def _template_users(db: Session) -> dict:
 @router.get("/templates")
 def templates(db: Session = Depends(get_db), user: User = Depends(current_user)):
     used = _template_users(db)
+    visible = pf.visible_project_ids(db, user)
+    if visible is not None:  # only the keys of projects the user can see in the portfolio
+        keys = set(db.scalars(select(Project.key).where(Project.id.in_(visible))))
+        used = {t: [k for k in ks if k in keys] for t, ks in used.items()}
     return [_template_out(db, t, used) for t in db.scalars(select(StageTemplate).order_by(
         StageTemplate.position, StageTemplate.name))]
 

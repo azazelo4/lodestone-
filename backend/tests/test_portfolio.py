@@ -588,3 +588,11 @@ def test_project_admin_is_not_a_pm_for_stages_and_tax_ids(team, admin):
     for who in (pm, padm):
         rows = who.get("/api/portfolio/projects/OPS/contracts").json()
         assert rows[0]["contractor_name"] and rows[0]["contractor_tax_id"] is None
+
+
+def test_templates_show_only_visible_project_keys(team, admin):
+    _, stranger = _local(admin, "stranger")
+    tpl = next(t for t in stranger.get("/api/portfolio/templates").json() if t["is_default"])
+    assert tpl["projects"] == []  # OPS is private and stranger has no portfolio role
+    for who in (team["pm"], team["obs"]):
+        assert next(t for t in who.get("/api/portfolio/templates").json() if t["is_default"])["projects"] == ["OPS"]
