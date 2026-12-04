@@ -2,11 +2,11 @@
 import uuid
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
-from .. import progress, rbac
+from .. import portfolio, progress, rbac
 from ..db import get_db
 from ..deps import current_user, project_for
 from ..models import CLOSED, Activity, Issue, Module, Project, Sprint, State, User, issue_modules, utcnow
@@ -111,9 +111,13 @@ def patch_cycle(key: str, cycle_id: uuid.UUID, body: SprintPatch, db: Session = 
 
 
 @router.delete("/{key}/sprints/{cycle_id}", status_code=204)
-def delete_cycle(key: str, cycle_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def delete_cycle(key: str, cycle_id: uuid.UUID, request: Request, db: Session = Depends(get_db),
+                 user: User = Depends(current_user)):
     p, _ = project_for(db, key, user, rbac.SPRINTS_MANAGE)
-    db.delete(_cycle(db, p, cycle_id))  # issues stay, without a cycle (FK SET NULL)
+    sp = _cycle(db, p, cycle_id)
+    if portfolio.is_live_stage_cycle(db, sp):  # it would come back at once, without its planned dates
+        portfolio.Tr(request).fail(409, "stage_cycle_in_use")
+    db.delete(sp)  # issues stay, without a cycle (FK SET NULL)
     db.commit()
 
 

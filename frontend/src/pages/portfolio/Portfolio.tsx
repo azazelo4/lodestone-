@@ -202,7 +202,7 @@ function Shell() {
           <NavLink to="/portfolio/board" className={tab}>{t("pf.tab.board")}</NavLink>
           <NavLink to="/portfolio/projects" className={tab}>{t("pf.tab.projects")}</NavLink>
           {me?.can_request && <NavLink to="/portfolio/requests" className={tab}>{t("pf.tab.requests")}</NavLink>}
-          {(seesAll || (me?.manages ?? 0) > 0) && <NavLink to="/portfolio/contractors" className={tab}>{t("pf.tab.contractors")}</NavLink>}
+          {seesAll && <NavLink to="/portfolio/contractors" className={tab}>{t("pf.tab.contractors")}</NavLink>}
           <NavLink to="/portfolio/journal" className={tab}>{t("pf.tab.journal")}</NavLink>
           <NavLink to="/portfolio/templates" className={tab}>{t("pf.tab.templates")}</NavLink>
           {can?.admin && <NavLink to="/portfolio/access" className={tab}>{t("pf.tab.access")}</NavLink>}

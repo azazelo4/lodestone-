@@ -45,6 +45,8 @@ TEXTS = {
         "need_rank.admin": "Only a portfolio admin can change this",
         "approved_pm": "Only a financier can change the approved amount",
         "contract_has_payments": "The contract has payments ({n}). Delete the payments first.",
+        "stage_cycle_in_use": "This cycle is a stage of the project template. Remove the stage from the template "
+                              "or turn off stage control first.",
         "contractor_has_contracts": "The contractor has contracts ({n}). Make it inactive instead.",
         "template_default": "The default template cannot be deleted. Make another template the default first.",
         "template_in_use": "The template is used by projects on stage control: {projects}",
@@ -71,6 +73,8 @@ TEXTS = {
         "need_rank.admin": "Менять это может только администратор портфеля",
         "approved_pm": "Сумму «Одобрено» может менять только финансист",
         "contract_has_payments": "По договору есть оплаты ({n}). Сначала удалите оплаты.",
+        "stage_cycle_in_use": "Этот цикл является стадией шаблона проекта. Сначала уберите стадию из шаблона "
+                              "или отключите контроль стадий.",
         "contractor_has_contracts": "У подрядчика есть договоры ({n}). Вместо удаления сделайте его недействующим.",
         "template_default": "Шаблон по умолчанию удалить нельзя. Сначала сделайте шаблоном по умолчанию другой.",
         "template_in_use": "Шаблон используют проекты на контроле стадий: {projects}",
@@ -320,6 +324,17 @@ def sync_project(db: Session, project: Project) -> None:
         elif not sp.name.startswith(prefix):
             sp.name = (prefix + _base_name(sp.name, prefix))[:120]
     db.flush()
+
+
+def is_live_stage_cycle(db: Session, sp: Sprint) -> bool:
+    """A stage cycle that sync_project would create again (without its dates) if it were deleted."""
+    if sp.external_source != STAGE_SOURCE or not sp.stage_def_id:
+        return False
+    ctl = control_row(db, sp.project_id)
+    if not ctl["stage_control"] or not ctl["template_id"]:
+        return False
+    return bool(db.scalar(select(func.count()).select_from(StageDef).where(
+        StageDef.id == sp.stage_def_id, StageDef.template_id == ctl["template_id"], StageDef.is_active)))
 
 
 def sync_all(db: Session) -> None:

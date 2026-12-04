@@ -483,7 +483,8 @@ def _contract_counts(db: Session) -> dict:
 @router.get("/contractors")
 def contractors(q: str = "", active_only: bool = False, db: Session = Depends(get_db),
                 user: User = Depends(current_user)):
-    if pf.global_rank(db, user) < OBSERVER and not pf.managed_project_ids(db, user):
+    # tax ids and contacts of all contractors: portfolio-wide roles only; a PM sees names in the contracts of the card
+    if pf.global_rank(db, user) < OBSERVER:
         raise HTTPException(403, "Requires a portfolio role")
     stmt = select(Contractor).order_by(Contractor.name)
     if q.strip():

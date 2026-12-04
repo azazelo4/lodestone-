@@ -209,6 +209,9 @@ def test_check12_roles(team):
     assert obs.put("/api/portfolio/projects/OPS/control", json={"on_control": True}).status_code == 403
     assert obs.patch("/api/portfolio/projects/OPS/decision", json={"blocker": "high"}).status_code == 403
     assert pm.post("/api/portfolio/contractors", json={"name": "X"}).status_code == 403
+    # tax ids and contacts of all contractors are not for a PM
+    assert pm.get("/api/portfolio/contractors").status_code == 403
+    assert obs.get("/api/portfolio/contractors").status_code == 200
     # a project admin role does not make anyone a financier
     assert _fin(pm)["can"]["finance"] is False and _fin(pm)["rank"] == "pm"
 
@@ -313,6 +316,11 @@ def test_stage_cycles_follow_the_template(team, admin):
     assert "Removed — Delivery" in names  # had dates: kept, renamed
     assert not any("Installation" in n for n in names)  # empty, no dates: deleted
     assert len(names) == 8
+    # a live stage cycle cannot be deleted (it would come back without its dates); a removed one can
+    by_name = {c["name"]: c["id"] for c in pm.get("/api/projects/OPS/sprints").json()}
+    r = pm.delete(f"/api/projects/OPS/sprints/{by_name['2. Spec']}", headers=RU)
+    assert r.status_code == 409 and "шаблона" in r.json()["detail"]
+    assert pm.delete(f"/api/projects/OPS/sprints/{by_name['Removed — Delivery']}").status_code == 204
 
 
 def test_check7_templates_that_cannot_be_deleted(team, admin):
