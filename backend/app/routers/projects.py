@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import rbac
+from .. import portfolio, rbac
 from ..db import get_db
 from ..deps import current_user, project_for
 from ..models import (
@@ -77,6 +77,8 @@ def create_project(body: ProjectIn, db: Session = Depends(get_db), user: User = 
     p.states = [State(name=n, category=c, position=i) for i, (n, c) in enumerate(DEFAULT_STATES)]
     p.members = [ProjectMember(user_id=user.id, role_id=_role(db, "admin").id)]
     db.add(p)
+    db.flush()
+    portfolio.sync_project(db, p)  # on stage control: cycles of the stages
     db.commit()
     db.refresh(p)
     return _detail(db, p, user)
@@ -93,6 +95,7 @@ def patch_project(key: str, body: ProjectPatch, db: Session = Depends(get_db), u
     p, _ = project_for(db, key, user, rbac.PROJECT_MANAGE)
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(p, k, v)
+    portfolio.sync_project(db, p)  # un-archiving can put it on stage control
     db.commit()
     return _detail(db, p, user)
 

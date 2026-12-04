@@ -147,6 +147,105 @@ export class ApiError extends Error {
   }
 }
 
+
+// ---------- project portfolio
+export type PfRank = "observer" | "pm" | "financier" | "admin" | null;
+export interface PfCan { view: boolean; plan: boolean; finance: boolean; admin: boolean }
+export interface PfSettings {
+  scope_mode: "all" | "label"; scope_label: string; currency: string; tax_id_label: string; control_name: string;
+  review_name: string; report_lang: "en" | "ru";
+}
+export interface PfMe { rank: PfRank; can: PfCan; manages: number; can_request: boolean; visible: boolean; settings: PfSettings }
+export type FinStatus = "na" | "review" | "planned" | "full" | "partial" | "paused" | "stopped";
+export type FinSource = "na" | "budget" | "rnd" | "invest" | "clarify" | "undefined";
+export type Health = "done" | "no_plan" | "overdue" | "risk" | "attention" | "on_track";
+export type Rag = "red" | "amber" | "green";
+export interface FinProject {
+  project_id: string; project_key: string; project_name: string; need: number; approved: number; contracted: number;
+  paid: number; approved_not_contracted: number; need_not_approved: number; contracted_not_paid: number;
+  contracts_count: number; contractors: string | null; has_finance: boolean; last_pay_date: string | null;
+  fin_status: FinStatus; fin_status_manual: boolean; fin_source: FinSource; fin_source_manual: boolean;
+  deficit_amount: number; contract_overrun: number; actual_need: number; fin_status_auto: FinStatus;
+  fin_source_auto: FinSource; fin_note: string; is_unfunded: boolean; has_mismatch: boolean; fin_overrun: number;
+  on_control: boolean; control_set_at: string | null; archived: boolean; currency: string;
+}
+export interface PfProjectRow extends FinProject { health: Health | null; rag: Rag | null; forecast_end: string | null; stage_control: boolean }
+export interface BudgetRow {
+  module_id: string | null; module_name: string; need: number; approved: number; contracted: number; paid: number;
+  deficit_amount: number; decision_needed: string; comment: string; updated_at: string | null; updated_by: string | null;
+}
+export interface StageRow {
+  project_id: string; project_key: string; stage_no: number; stage_name: string; template_id: string; plan_date: string | null;
+  fact_date: string | null; is_done: boolean; is_skipped: boolean; fact_source: "manual" | "rule" | "cycle" | null;
+  delay_days: number | null; note: string; cycle_id: string | null; cycle_name: string | null; stage_def_id: string;
+  rule: "need" | "approved" | "contract" | null; cycle_start: string | null; cycle_end: string | null;
+  plan_manual: string | null; fact_manual: string | null; issues_total: number; issues_open: number;
+}
+export interface StageSummary {
+  project_id: string; project_key: string; project_name: string; template_id: string; template_name: string;
+  stages_total: number; stages_done: number; current_stage_no: number | null; current_stage: string | null;
+  current_plan: string | null; plan_end: string | null; avg_delay: number; pace: number; forecast_end: string | null;
+  slip_days: number; health: Health; fin_status: FinStatus; fin_status_manual: boolean; fin_note: string;
+  is_unfunded: boolean; fin_deficit: number; need: number; approved: number; contracted: number; fin_overrun: number;
+  has_mismatch: boolean; fin_source: FinSource; on_control: boolean; control_set_at: string | null;
+  blocker: "none" | "medium" | "high" | null; problem: string; decision_needed: string; baseline_end: string | null;
+  baseline_shift: number | null; direction: string | null; customer: string | null; start_date: string | null;
+  spi: number | null; readiness: number | null; rag: Rag;
+}
+export interface PfDecision {
+  blocker: "none" | "medium" | "high"; problem: string; decision_needed: string; baseline_end: string | null;
+  baseline_set_at: string | null; direction_id: string | null; customer_id: string | null; direction: string | null;
+  customer: string | null; start_date: string | null;
+}
+export interface PfCard {
+  project: { id: string; key: string; name: string; archived: boolean; lead: UserBrief | null };
+  rank: PfRank; can: PfCan; can_deputies: boolean; fin: FinProject; budget: BudgetRow[];
+  control: { on_control: boolean; set_at: string | null; set_by: UserBrief | null };
+  stage_config: { stage_control: boolean; manual: boolean; template_id: string | null; template_manual: boolean; labels: string[] };
+  stages: StageRow[]; summary: StageSummary | null; decision: PfDecision; deputies: UserBrief[];
+  request: { id: string; title: string; status: string } | null;
+}
+export type ContractStatus = "draft" | "review" | "signed" | "done" | "terminated";
+export interface ContractRow {
+  contract_id: string; module_id: string | null; module_name: string; contractor_id: string; contractor_name: string;
+  contractor_tax_id: string | null; number: string; signed_on: string | null; ends_on: string | null; amount: number;
+  vat_included: boolean; status: ContractStatus; is_contracted: boolean; paid_amount: number; unpaid_amount: number;
+  last_pay_date: string | null; comment: string; overpaid: boolean;
+}
+export interface PaymentRow { id: string; contract_id: string; paid_on: string; amount: number; comment: string; created_by: UserBrief | null }
+export interface Contractor {
+  id: string; name: string; tax_id: string | null; external_id: string | null; contact: string; note: string;
+  is_active: boolean; source: "manual" | "import"; contracts: number;
+}
+export interface StageDefRow { id?: string; name: string; rule: "need" | "approved" | "contract" | null; weight: number | null; is_active: boolean }
+export interface StageTemplate {
+  id: string; name: string; label: string | null; is_default: boolean; is_active: boolean; position: number;
+  projects: string[]; stages: StageDefRow[];
+}
+export interface PfDict { id: string; kind: "direction" | "customer"; name: string; is_active: boolean }
+export type RequestStatus = "draft" | "review" | "approved" | "rejected";
+export interface ProjectRequest {
+  id: string; title: string; pm: UserBrief | null; direction_id: string | null; customer_id: string | null;
+  direction: string | null; customer: string | null; labels: string[]; justification: string; need_estimate: number | null;
+  status: RequestStatus; created_by: UserBrief | null; created_at: string; decided_at: string | null;
+  decided_by: UserBrief | null; project: { key: string; name: string } | null;
+}
+export interface AuditRow {
+  id: number; entity: string; entity_id: string; action: "create" | "update" | "delete";
+  changes: Record<string, [unknown, unknown]>; project_key: string | null; actor: UserBrief | null; created_at: string;
+}
+export interface BoardData {
+  counts: { total: number; on_control: number; unfunded: number; mismatch: number; health: Record<Health, number> };
+  templates: { id: string; name: string }[];
+  rows: (StageSummary & { stages: StageRow[] })[];
+}
+export interface PfAccess {
+  people: { user: UserBrief | { id: null; username: string; display_name: string }; role: string; source: "direct" | "config" }[];
+  groups: { id: string; group: string; role: string; provider: string | null }[];
+  superusers: UserBrief[]; deputies: { project_key: string; user: UserBrief }[];
+}
+export interface BoardFilter { q?: string; health?: string[]; unfunded?: boolean; mismatch?: boolean; on_control?: boolean; template_id?: string }
+
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -165,7 +264,9 @@ async function request<T>(method: string, path: string, body?: unknown, extraHea
   const res = await fetch(`/api${path}`, {
     method,
     credentials: "same-origin",
-    headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...extraHeaders },
+    // the UI language, so API errors come back in it (portfolio texts are translated on the server)
+    headers: { "Accept-Language": document.documentElement.lang || "en",
+               ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...extraHeaders },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (res.status === 204) return undefined as T;
@@ -345,4 +446,71 @@ export const api = {
   editComment: (id: string, body: string) => request<Comment>("PATCH", `/comments/${id}`, { body }),
   deleteComment: (id: string) => request<void>("DELETE", `/comments/${id}`),
   activity: (key: string) => request<Activity[]>("GET", `/issues/${key}/activity`),
+
+  pfMe: () => request<PfMe>("GET", "/portfolio/me"),
+  pfSaveSettings: (b: PfSettings) => request<PfSettings>("PUT", "/portfolio/settings", b),
+  pfProjects: (includeArchived = false) => request<PfProjectRow[]>("GET", `/portfolio/projects${qs({ include_archived: includeArchived })}`),
+  pfBoard: (f: BoardFilter) => request<BoardData>("GET", `/portfolio/board${qs(f as Record<string, string | string[] | boolean>)}`),
+  pfCard: (key: string) => request<PfCard>("GET", `/portfolio/projects/${key}`),
+  pfSaveBudget: (key: string, rows: { module_id: string | null; need_amount: string; approved_amount: string; decision_needed: string; comment: string }[]) =>
+    request<{ saved: number; budget: BudgetRow[]; fin: FinProject }>("PUT", `/portfolio/projects/${key}/budget`, { rows }),
+  pfFunding: (key: string, b: { fin_status?: FinStatus | null; fin_status_note?: string; fin_source?: FinSource | null }) =>
+    request<FinProject>("PATCH", `/portfolio/projects/${key}/funding`, b),
+  pfControl: (key: string, on_control: boolean) => request<unknown>("PUT", `/portfolio/projects/${key}/control`, { on_control }),
+  pfStageConfig: (key: string, b: { stage_control?: boolean | null; template_id?: string | null; labels?: string[] }) =>
+    request<unknown>("PATCH", `/portfolio/projects/${key}/stage-config`, b),
+  pfOverride: (key: string, defId: string, b: { plan_date: string | null; fact_date: string | null; skipped: boolean; note: string }) =>
+    request<StageRow[]>("PUT", `/portfolio/projects/${key}/stages/${defId}`, b),
+  pfStageCycle: (key: string, defId: string, b: { start_date: string | null; end_date: string | null }) =>
+    request<StageRow[]>("PATCH", `/portfolio/projects/${key}/stages/${defId}/cycle`, b),
+  pfDecision: (key: string, b: Partial<PfDecision>) => request<PfDecision>("PATCH", `/portfolio/projects/${key}/decision`, b),
+  pfBaseline: (key: string) => request<{ baseline_end: string }>("POST", `/portfolio/projects/${key}/baseline`),
+  pfResetBaseline: (key: string) => request<void>("DELETE", `/portfolio/projects/${key}/baseline`),
+  pfAddDeputy: (key: string, user_id: string) => request<UserBrief>("POST", `/portfolio/projects/${key}/deputies`, { user_id }),
+  pfRemoveDeputy: (key: string, user_id: string) => request<void>("DELETE", `/portfolio/projects/${key}/deputies/${user_id}`),
+  pfContracts: (key: string) => request<ContractRow[]>("GET", `/portfolio/projects/${key}/contracts`),
+  pfAddContract: (key: string, b: Record<string, unknown>) => request<ContractRow>("POST", `/portfolio/projects/${key}/contracts`, b),
+  pfPatchContract: (id: string, b: Record<string, unknown>) => request<ContractRow>("PATCH", `/portfolio/contracts/${id}`, b),
+  pfDeleteContract: (id: string) => request<void>("DELETE", `/portfolio/contracts/${id}`),
+  pfPayments: (contractId: string) => request<PaymentRow[]>("GET", `/portfolio/contracts/${contractId}/payments`),
+  pfAddPayment: (contractId: string, b: { paid_on: string; amount: string; comment: string }) =>
+    request<PaymentRow>("POST", `/portfolio/contracts/${contractId}/payments`, b),
+  pfDeletePayment: (id: string) => request<void>("DELETE", `/portfolio/payments/${id}`),
+  pfContractors: (q = "", activeOnly = false) => request<Contractor[]>("GET", `/portfolio/contractors${qs({ q, active_only: activeOnly })}`),
+  pfAddContractor: (b: Partial<Contractor>) => request<Contractor>("POST", "/portfolio/contractors", b),
+  pfPatchContractor: (id: string, b: Partial<Contractor>) => request<Contractor>("PATCH", `/portfolio/contractors/${id}`, b),
+  pfDeleteContractor: (id: string) => request<void>("DELETE", `/portfolio/contractors/${id}`),
+  pfImportContractors: async (file: File) => {
+    const format = file.name.toLowerCase().endsWith(".csv") ? "csv" : "xlsx";
+    const res = await fetch(`/api/portfolio/contractors/import?format=${format}`, {
+      method: "POST", credentials: "same-origin", body: file,
+      headers: { "Accept-Language": document.documentElement.lang || "en", "Content-Type": "application/octet-stream" },
+    });
+    if (res.status === 401) onUnauthorized();
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(res.status, detail(data, res.status));
+    return data as { created: number; updated: number; unchanged: number; errors: string[] };
+  },
+  pfTemplates: () => request<StageTemplate[]>("GET", "/portfolio/templates"),
+  pfAddTemplate: (b: Omit<StageTemplate, "id" | "projects">) => request<StageTemplate>("POST", "/portfolio/templates", b),
+  pfSaveTemplate: (id: string, b: Omit<StageTemplate, "id" | "projects">) => request<StageTemplate>("PUT", `/portfolio/templates/${id}`, b),
+  pfDeleteTemplate: (id: string) => request<void>("DELETE", `/portfolio/templates/${id}`),
+  pfEnableAll: (template_id: string | null) => request<{ enabled: string[] }>("POST", "/portfolio/stage-control/enable-all", { template_id }),
+  pfDicts: () => request<PfDict[]>("GET", "/portfolio/dicts"),
+  pfAddDict: (kind: string, name: string) => request<PfDict>("POST", "/portfolio/dicts", { kind, name }),
+  pfPatchDict: (id: string, b: Partial<PfDict>) => request<PfDict>("PATCH", `/portfolio/dicts/${id}`, b),
+  pfDeleteDict: (id: string) => request<void>("DELETE", `/portfolio/dicts/${id}`),
+  pfRequests: () => request<ProjectRequest[]>("GET", "/portfolio/requests"),
+  pfAddRequest: (b: Record<string, unknown>) => request<ProjectRequest>("POST", "/portfolio/requests", b),
+  pfPatchRequest: (id: string, b: Record<string, unknown>) => request<ProjectRequest>("PATCH", `/portfolio/requests/${id}`, b),
+  pfRequestStatus: (id: string, status: RequestStatus) => request<ProjectRequest>("POST", `/portfolio/requests/${id}/status`, { status }),
+  pfRequestProject: (id: string, b: { key: string; name?: string; is_private: boolean }) =>
+    request<ProjectRequest>("POST", `/portfolio/requests/${id}/project`, b),
+  pfAudit: (f: { project?: string; entity?: string; before_id?: number }) =>
+    request<AuditRow[]>("GET", `/portfolio/audit${qs({ project: f.project, entity: f.entity, before_id: f.before_id ? String(f.before_id) : undefined })}`),
+  pfAccess: () => request<PfAccess>("GET", "/portfolio/access"),
+  pfGrant: (user_id: string, role: string) => request<unknown>("POST", "/portfolio/access", { user_id, role }),
+  pfRevoke: (user_id: string, role: string) => request<void>("DELETE", `/portfolio/access/${user_id}/${role}`),
+  pfGrantGroup: (group: string, role: string) => request<unknown>("POST", "/portfolio/access/groups", { group, role }),
+  pfRevokeGroup: (id: string) => request<void>("DELETE", `/portfolio/access/groups/${id}`),
 };

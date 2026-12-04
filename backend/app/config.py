@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     oidc_admin_groups: str = ""  # comma-separated
     oidc_timeout: int = 10
 
+    # Project portfolio: usernames (comma-separated) that get a portfolio role without the admin UI
+    portfolio_admins: str = ""
+    portfolio_financiers: str = ""
+    portfolio_observers: str = ""
+
     # who may create projects on first start: "all" or "admins" (later: permissions of the "user" role)
     project_create: str = "all"
 

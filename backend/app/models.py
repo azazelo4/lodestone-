@@ -201,6 +201,9 @@ class Sprint(Base):
     end_date: Mapped[date | None] = mapped_column(Date)
     closed: Mapped[bool] = mapped_column(Boolean, default=False)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # a cycle kept by Lodestone for a project stage (portfolio.py): external_source = "stage"
+    stage_def_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("stage_defs.id", ondelete="SET NULL"))
+    external_source: Mapped[str | None] = mapped_column(String(40))
 
 
 MODULE_STATUSES = ["backlog", "planned", "in_progress", "paused", "completed", "cancelled"]
@@ -511,3 +514,204 @@ class OutboxMessage(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# ---------- project portfolio: money by module, contracts, funding, stages, management control (portfolio.py)
+MONEY = Numeric(16, 2)
+CONTRACT_STATUSES = ["draft", "review", "signed", "done", "terminated"]
+CONTRACTED = ("signed", "done")  # only these count as "contracted"
+FIN_STATUSES = ["na", "review", "planned", "full", "partial", "paused", "stopped"]
+FIN_SOURCES = ["na", "budget", "rnd", "invest", "clarify"]  # "undefined" is only ever the automatic value
+STAGE_RULES = ["need", "approved", "contract"]
+BLOCKERS = ["none", "medium", "high"]
+REQUEST_STATUSES = ["draft", "review", "approved", "rejected"]
+
+
+class BudgetLine(Base):
+    """Money a project needs and got approved, per module; module_id NULL is the project as a whole."""
+
+    __tablename__ = "budget_lines"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    module_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    need_amount: Mapped[Decimal] = mapped_column(MONEY, default=0)
+    approved_amount: Mapped[Decimal] = mapped_column(MONEY, default=0)
+    decision_needed: Mapped[str] = mapped_column(Text, default="")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    __table_args__ = (CheckConstraint("need_amount >= 0 AND approved_amount >= 0", name="ck_budget_lines_amounts"),)
+
+
+class Contractor(Base):
+    __tablename__ = "contractors"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    name: Mapped[str] = mapped_column(String(300))
+    tax_id: Mapped[str | None] = mapped_column(String(40), index=True)  # BIN / INN / VAT number
+    external_id: Mapped[str | None] = mapped_column(String(100), unique=True)  # id in the accounting system
+    contact: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    source: Mapped[str] = mapped_column(String(10), default="manual")  # manual | import
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Contract(Base):
+    __tablename__ = "contracts"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    module_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("modules.id", ondelete="SET NULL"))
+    contractor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contractors.id", ondelete="RESTRICT"), index=True)
+    number: Mapped[str] = mapped_column(String(100))
+    signed_on: Mapped[date | None] = mapped_column(Date)
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(MONEY, default=0)
+    vat_included: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(12), default="draft")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    contractor: Mapped[Contractor] = relationship()
+    module: Mapped[Module | None] = relationship()
+    __table_args__ = (CheckConstraint("amount >= 0", name="ck_contracts_amount"),
+                      CheckConstraint("length(trim(number)) > 0", name="ck_contracts_number"),
+                      CheckConstraint("status IN ('draft','review','signed','done','terminated')",
+                                      name="ck_contracts_status"))
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    contract_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contracts.id", ondelete="CASCADE"), index=True)
+    paid_on: Mapped[date] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    comment: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_by: Mapped[User | None] = relationship()
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_payments_amount"),)
+
+
+class PortfolioDict(Base):
+    """Reference lists of the portfolio: kind = direction (IT, industrial safety...) | customer (a department)."""
+
+    __tablename__ = "portfolio_dicts"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    kind: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(200))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    __table_args__ = (UniqueConstraint("kind", "name"),)
+
+
+class StageTemplate(Base):
+    __tablename__ = "stage_templates"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    label: Mapped[str | None] = mapped_column(String(60))  # projects with this label get this template
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    stages: Mapped[list["StageDef"]] = relationship(order_by="StageDef.position", cascade="all, delete-orphan",
+                                                    passive_deletes=True)
+
+
+class StageDef(Base):
+    __tablename__ = "stage_defs"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    template_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stage_templates.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(100))
+    rule: Mapped[str | None] = mapped_column(String(10))  # need | approved | contract
+    weight: Mapped[Decimal | None] = mapped_column(Numeric(6, 3))  # share of the work for SPI; NULL = equal
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ProjectPortfolio(Base):
+    """Portfolio attributes of a project. NULL in fin_status / fin_source / stage_control means "automatic"."""
+
+    __tablename__ = "project_portfolio"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    labels: Mapped[list[str]] = mapped_column(ARRAY(String(60)), default=list)
+    fin_status: Mapped[str | None] = mapped_column(String(10))
+    fin_status_note: Mapped[str] = mapped_column(String(500), default="")
+    fin_source: Mapped[str | None] = mapped_column(String(10))
+    on_control: Mapped[bool] = mapped_column(Boolean, default=False)
+    control_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    control_set_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    stage_control: Mapped[bool | None] = mapped_column(Boolean)
+    stage_template_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("stage_templates.id", ondelete="SET NULL"))
+    blocker: Mapped[str] = mapped_column(String(10), default="none")
+    problem: Mapped[str] = mapped_column(Text, default="")
+    decision_needed: Mapped[str] = mapped_column(Text, default="")
+    baseline_end: Mapped[date | None] = mapped_column(Date)
+    baseline_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    direction_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("portfolio_dicts.id", ondelete="SET NULL"))
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("portfolio_dicts.id", ondelete="SET NULL"))
+    start_date: Mapped[date | None] = mapped_column(Date)
+    request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project_requests.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class StageOverride(Base):
+    """Manual correction of a project stage: plan, fact, "not needed" (skipped), note."""
+
+    __tablename__ = "stage_overrides"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    stage_def_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stage_defs.id", ondelete="CASCADE"), primary_key=True)
+    plan_date: Mapped[date | None] = mapped_column(Date)
+    fact_date: Mapped[date | None] = mapped_column(Date)
+    skipped: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_by: Mapped[User | None] = relationship()
+
+
+class ProjectDeputy(Base):
+    """Deputy project manager: has the project manager's portfolio rights in one project."""
+
+    __tablename__ = "project_deputies"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    user: Mapped[User] = relationship()
+
+
+class ProjectRequest(Base):
+    """A request for a new project. Once approved, a project is created from it."""
+
+    __tablename__ = "project_requests"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    title: Mapped[str] = mapped_column(String(200))
+    pm_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    direction_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("portfolio_dicts.id", ondelete="SET NULL"))
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("portfolio_dicts.id", ondelete="SET NULL"))
+    labels: Mapped[list[str]] = mapped_column(ARRAY(String(60)), default=list)
+    justification: Mapped[str] = mapped_column(Text, default="")
+    need_estimate: Mapped[Decimal | None] = mapped_column(MONEY)
+    status: Mapped[str] = mapped_column(String(10), default="draft")
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pm: Mapped[User | None] = relationship(foreign_keys=[pm_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    project: Mapped[Project | None] = relationship()
+    __table_args__ = (CheckConstraint("status IN ('draft','review','approved','rejected')",
+                                      name="ck_project_requests_status"),)
+
+
+class AuditEntry(Base):
+    """Who changed what in the portfolio: changes = {field: [old, new]}."""
+
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    entity: Mapped[str] = mapped_column(String(30))
+    entity_id: Mapped[str] = mapped_column(String(64))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    action: Mapped[str] = mapped_column(String(10))  # create | update | delete
+    changes: Mapped[dict] = mapped_column(JSONB, default=dict)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    actor: Mapped[User | None] = relationship()
