@@ -88,6 +88,18 @@ attachments:
     accessKey: ""       # go to the Secret (keys s3-access-key, s3-secret-key); empty = the pod's IAM role
     secretKey: ""
 
+# Who may set X-Forwarded-For / -Proto (client address in logs and in the per-address login limit).
+# "*" is right when only the ingress controller can reach the pods: turn networkPolicy on, or list the
+# controller's pod network, e.g. "10.42.0.0/16".
+forwardedAllowIps: "*"
+
+# Lets only the ingress controller (and Prometheus, if listed) reach the pods; egress stays open (DB, LDAP, SSO,
+# SMTP, messengers, S3). Needs a CNI that enforces NetworkPolicy (Calico, Cilium...).
+networkPolicy:
+  enabled: false
+  ingressNamespace: ingress-nginx  # namespace of the ingress controller
+  extraFrom: []                    # more peers, e.g. [{namespaceSelector: {matchLabels: {name: monitoring}}}]
+
 ingress:
   enabled: true
   className: nginx

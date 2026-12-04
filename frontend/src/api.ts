@@ -249,6 +249,8 @@ export const api = {
   createUser: (b: { username: string; display_name: string; email?: string; password: string; is_admin?: boolean }) =>
     request<User>("POST", "/users", b),
   patchUser: (id: string, b: { is_admin?: boolean; is_active?: boolean }) => request<User>("PATCH", `/users/${id}`, b),
+  signOutUser: (id: string) => request<void>("POST", `/users/${id}/sign-out`),
+  logoutAll: () => request<void>("POST", "/auth/logout-all"),
   userRoles: (id: string) => request<RoleBrief[]>("GET", `/users/${id}/roles`),
   setUserRoles: (id: string, roles: string[]) => request<RoleBrief[]>("PUT", `/users/${id}/roles`, { roles }),
   userGroups: (id: string) => request<string[]>("GET", `/users/${id}/groups`),

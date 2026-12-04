@@ -315,6 +315,14 @@ function UserRow({ u, roles, me, reload }: { u: User; roles: Role[]; me: User; r
           {ui}
           <label className="check"><input type="checkbox" checked={u.is_active} disabled={u.id === me.id}
             onChange={(e) => run(() => api.patchUser(u.id, { is_active: e.target.checked })).then(reload)} />{t("users.active")}</label>
+          {u.id !== me.id && (!u.is_admin || me.is_admin) && (
+            <div>
+              <button className="btn sm" onClick={() => {
+                if (confirm(t("users.signOutConfirm", { name: u.display_name }))) run(() => api.signOutUser(u.id));
+              }}>{t("users.signOut")}</button>
+              <span className="hint" style={{ marginLeft: 8 }}>{t("users.signOutHint")}</span>
+            </div>
+          )}
           {me.is_admin && (
             <label className="check"><input type="checkbox" checked={u.is_admin} disabled={u.id === me.id}
               onChange={(e) => run(() => api.patchUser(u.id, { is_admin: e.target.checked })).then(reload)} />{t("users.admin")}</label>

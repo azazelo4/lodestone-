@@ -526,7 +526,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .att-section.over { background: var(--accent-wash); outline-color: var(--accent); }
 .att-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
 .att { position: relative; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; display: grid; }
-.att-thumb { display: grid; place-items: center; height: 92px; background: var(--surface-2); color: var(--muted); }
+.att-thumb { display: flex; align-items: center; justify-content: center; overflow: hidden; height: 92px; background: var(--surface-2); color: var(--muted); }
 .att-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .att-ext { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 4px 8px; background: var(--surface); }
 .att-meta { display: grid; gap: 2px; padding: 6px 8px 8px; min-width: 0; }
