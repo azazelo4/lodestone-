@@ -1068,6 +1068,7 @@ def project_from_request(request_id: uuid.UUID, body: RequestProjectIn, request:
     tr = pf.Tr(request)
     pf.require_rank(db, user, tr, FINANCIER)
     r = _request(db, request_id, user)
+    db.refresh(r, with_for_update=True)  # a second call at the same time waits here, then sees project_id
     if r.status != "approved":
         tr.fail(409, "request_status", status=r.status)
     if r.project_id:
