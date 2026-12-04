@@ -110,13 +110,14 @@ def http_client() -> httpx.Client:
     return httpx.Client(timeout=get_settings().webhook_timeout, follow_redirects=False)
 
 
-def check_url(url: str):
-    """Blocks requests to internal addresses (SSRF) unless LODESTONE_WEBHOOK_ALLOW_PRIVATE=true."""
+def check_url(url: str) -> str | None:
+    """Blocks requests to internal addresses (SSRF) unless LODESTONE_WEBHOOK_ALLOW_PRIVATE=true.
+    Returns the checked address to connect to, so a second DNS answer (rebinding) cannot point elsewhere."""
     u = urlparse(url)
     if u.scheme not in ("http", "https") or not u.hostname:
         raise DeliveryError("Webhook URL must be http(s)://host/...")
     if get_settings().webhook_allow_private:
-        return
+        return None
     try:
         infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80))
     except OSError as e:
@@ -126,6 +127,17 @@ def check_url(url: str):
         if not ip.is_global:
             raise DeliveryError(f"{u.hostname} resolves to a private address {ip}; "
                                 "set LODESTONE_WEBHOOK_ALLOW_PRIVATE=true to allow internal messengers")
+    return infos[0][4][0] if infos else None
+
+
+def pinned(url: str, ip: str | None) -> tuple[str, dict, dict]:
+    """URL with the host replaced by the checked address, the Host header and the TLS name to verify."""
+    u = urlparse(url)
+    if not ip or u.hostname == ip:
+        return url, {}, {}
+    netloc = (f"[{ip}]" if ":" in ip else ip) + (f":{u.port}" if u.port else "")
+    host = u.hostname + (f":{u.port}" if u.port else "")
+    return u._replace(netloc=netloc).geturl(), {"Host": host}, {"sni_hostname": u.hostname}
 
 
 def channel_secrets(ch: NotificationChannel) -> dict:
@@ -170,16 +182,17 @@ def build_request(ch: NotificationChannel, payload: dict) -> tuple[str, dict, di
 
 def send_webhook(ch: NotificationChannel, payload: dict):
     url, body, headers = build_request(ch, payload)
-    check_url(url)
+    target, host, ext = pinned(url, check_url(url))
+    headers = {**headers, **host}
     try:
         with http_client() as c:
             if "__raw__" in body:
-                r = c.post(url, content=body["__raw__"].encode(),
+                r = c.post(target, content=body["__raw__"].encode(), extensions=ext,
                            headers={**headers, "Content-Type": "application/json"})
             else:
-                r = c.post(url, json=body, headers=headers)
+                r = c.post(target, json=body, headers=headers, extensions=ext)
     except httpx.HTTPError as e:
-        raise DeliveryError(f"{type(e).__name__}: {e}".replace(url, "<url>")) from e
+        raise DeliveryError(f"{type(e).__name__}: {e}".replace(target, "<url>").replace(url, "<url>")) from e
     if r.status_code >= 300:
         raise DeliveryError(f"HTTP {r.status_code}: {r.text[:200]}")
 

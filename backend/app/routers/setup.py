@@ -1,7 +1,7 @@
 """First-start wizard: create the first admin and choose how people sign in (one or several ways)."""
 import hmac
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -45,7 +45,7 @@ def test(body: ProviderTest, x_setup_token: str = Header(default=""), db: Sessio
 
 
 @router.post("", response_model=MeOut)
-def complete(body: SetupIn, response: Response, db: Session = Depends(get_db)):
+def complete(body: SetupIn, request: Request, response: Response, db: Session = Depends(get_db)):
     _check_token(db, body.token)
     slugs = {"local"}
     for p in body.providers:
@@ -75,5 +75,5 @@ def complete(body: SetupIn, response: Response, db: Session = Depends(get_db)):
                  password_hash=hash_password(body.admin.password), is_admin=True, is_active=True)
     db.add(admin)
     db.commit()
-    set_session(response, admin)
+    set_session(response, admin, db, request)
     return me_out(db, admin)

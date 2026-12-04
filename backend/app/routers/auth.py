@@ -6,16 +6,16 @@ from urllib.parse import quote
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from .. import ldap_auth, oidc, providers, rbac
 from ..config import get_settings
 from ..db import get_db
-from ..deps import current_user
-from ..models import AuthProvider, GroupBinding, LoginAttempt, User, UserGroup, utcnow
+from ..deps import current_session, current_user
+from ..models import AuthProvider, GroupBinding, LoginAttempt, User, UserGroup, UserSession, utcnow
 from ..schemas import AuthConfig, LoginIn, MeOut, ProviderBrief
-from ..security import COOKIE, create_token, hash_password, verify_password
+from ..security import COOKIE, create_token, hash_password, session_expiry, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 log = logging.getLogger("lodestone.auth")
@@ -31,10 +31,24 @@ def me_out(db: Session, user: User) -> MeOut:
     return out
 
 
-def set_session(response: Response, user: User):
+def set_session(response: Response, user: User, db: Session, request: Request | None = None):
+    """Starts a server-side session and puts its token into the cookie."""
     s = get_settings()
-    response.set_cookie(COOKIE, create_token(user.id), httponly=True, secure=s.cookie_secure, samesite="lax",
-                        max_age=s.session_hours * 3600, path="/")
+    db.execute(delete(UserSession).where(UserSession.user_id == user.id, UserSession.expires_at < utcnow()))
+    sess = UserSession(id=uuid.uuid4(), user_id=user.id, expires_at=session_expiry(),
+                       ip=(request.client.host if request and request.client else "")[:64],
+                       user_agent=(request.headers.get("user-agent", "") if request else "")[:300])
+    db.add(sess)
+    db.commit()
+    response.set_cookie(COOKIE, create_token(user.id, sess.id, sess.expires_at), httponly=True,
+                        secure=s.cookie_secure, samesite="lax", max_age=s.session_hours * 3600, path="/")
+
+
+def revoke_sessions(db: Session, user_id: uuid.UUID, keep: uuid.UUID | None = None) -> int:
+    q = update(UserSession).where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
+    if keep:
+        q = q.where(UserSession.id != keep)
+    return db.execute(q.values(revoked_at=utcnow())).rowcount
 
 
 def sync_groups(db: Session, user: User, provider: AuthProvider, groups: list[str]):
@@ -52,12 +66,16 @@ def auth_config(db: Session = Depends(get_db)):
     return AuthConfig(setup_required=providers.setup_required(db), password=bool(pw), password_providers=pw, sso=sso)
 
 
-def _locked(db: Session, username: str) -> bool:
+def _locked(db: Session, username: str, ip: str) -> bool:
     s = get_settings()
     since = datetime.now(timezone.utc) - timedelta(minutes=s.login_lock_minutes)
-    fails = db.scalar(select(func.count()).select_from(LoginAttempt).where(
-        LoginAttempt.username == username, LoginAttempt.ok.is_(False), LoginAttempt.created_at > since))
-    return (fails or 0) >= s.login_max_failures
+    recent = (LoginAttempt.ok.is_(False), LoginAttempt.created_at > since)
+    by_name = db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.username == username,
+                                                                             *recent))
+    if (by_name or 0) >= s.login_max_failures:
+        return True
+    by_ip = db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.ip == ip, *recent))
+    return (by_ip or 0) >= s.login_max_failures_ip
 
 
 def _record(db: Session, username: str, ip: str, ok: bool):
@@ -114,7 +132,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     s = get_settings()
     username = body.username.strip().lower()
     ip = request.client.host if request.client else "-"
-    if _locked(db, username):
+    if _locked(db, username, ip):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
                             f"Too many failed attempts. Try again in {s.login_lock_minutes} min")
 
@@ -137,12 +155,25 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     user.last_login_at = utcnow()
     db.commit()
     _record(db, username, ip, True)
-    set_session(response, user)
+    set_session(response, user, db, request)
     return me_out(db, user)
 
 
 @router.post("/logout", status_code=204)
-def logout(response: Response):
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    sess = current_session(request, db)
+    if sess:
+        sess.revoked_at = utcnow()  # the token stops working everywhere, not only in this browser
+        db.commit()
+    response.delete_cookie(COOKIE, path="/")
+
+
+@router.post("/logout-all", status_code=204)
+def logout_all(request: Request, response: Response, db: Session = Depends(get_db),
+               user: User = Depends(current_user)):
+    """Ends every session of the current user, this one included (e.g. after a lost laptop)."""
+    revoke_sessions(db, user.id)
+    db.commit()
     response.delete_cookie(COOKIE, path="/")
 
 
@@ -244,5 +275,5 @@ def oidc_callback(slug: str, request: Request, code: str = "", state: str = "", 
     db.commit()
     r = RedirectResponse(_safe_next(flow.get("next", "/")), status_code=303)
     r.delete_cookie(FLOW_COOKIE, path="/api/auth/oidc")
-    set_session(r, user)
+    set_session(r, user, db, request)
     return r

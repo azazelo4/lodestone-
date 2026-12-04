@@ -4,17 +4,32 @@ from sqlalchemy.orm import Session
 
 from . import rbac
 from .db import get_db
-from .models import Project, User
+from .models import Project, User, UserSession, utcnow
 from .security import COOKIE, decode_token
 
 
-def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+def request_token(request: Request) -> str | None:
     token = request.cookies.get(COOKIE)
     auth = request.headers.get("authorization", "")
     if not token and auth.lower().startswith("bearer "):
         token = auth[7:]
-    uid = decode_token(token) if token else None
-    user = db.get(User, uid) if uid else None
+    return token or None
+
+
+def current_session(request: Request, db: Session) -> UserSession | None:
+    token = request_token(request)
+    ids = decode_token(token) if token else None
+    if not ids:
+        return None
+    sess = db.get(UserSession, ids[1])
+    if not sess or sess.user_id != ids[0] or sess.revoked_at is not None or sess.expires_at <= utcnow():
+        return None
+    return sess
+
+
+def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    sess = current_session(request, db)
+    user = db.get(User, sess.user_id) if sess else None
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     return user

@@ -10,6 +10,7 @@ from ..deps import current_user, require
 from ..models import Role, User, UserGroup, UserRole
 from ..schemas import LocalUserIn, RoleBrief, UserAdminPatch, UserBrief, UserOut, UserRolesIn
 from ..security import hash_password
+from .auth import revoke_sessions
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -59,8 +60,22 @@ def patch_user(user_id: uuid.UUID, body: UserAdminPatch, db: Session = Depends(g
         raise HTTPException(400, "You cannot remove your own admin rights or deactivate yourself")
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(u, k, v)
+    if body.is_active is False:
+        revoke_sessions(db, u.id)
     db.commit()
     return u
+
+
+@router.post("/{user_id}/sign-out", status_code=204)
+def sign_out_user(user_id: uuid.UUID, db: Session = Depends(get_db), me: User = Depends(require(rbac.USERS_MANAGE))):
+    """Ends all sessions of a person: a lost laptop, a leaked cookie, someone leaving the company."""
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "User not found")
+    if u.is_admin and not me.is_admin:
+        raise HTTPException(403, "Only administrators can change administrators")
+    revoke_sessions(db, u.id)
+    db.commit()
 
 
 @router.get("/{user_id}/roles", response_model=list[RoleBrief])
