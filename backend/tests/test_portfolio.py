@@ -565,3 +565,26 @@ def test_audit_visibility(team, admin):
     assert {e["project_key"] for e in team["obs"].get("/api/portfolio/audit").json()} >= {"OPS", "SEC"}
     access = [e for e in admin.get("/api/portfolio/audit?entity=access").json()]
     assert {tuple(e["changes"]["role"]) for e in access} == {(None, "financier"), (None, "observer")}
+
+
+def test_project_admin_is_not_a_pm_for_stages_and_tax_ids(team, admin):
+    pm, fin = team["pm"], team["fin"]
+    uid, padm = _local(admin, "padm")
+    assert pm.post("/api/projects/OPS/members", json={"user_id": uid, "role": "admin"}).status_code == 201
+    stage = next(c for c in pm.get("/api/projects/OPS/sprints").json() if c["name"].startswith("1. "))
+    # a project admin manages cycles, but the dates of a stage cycle are the stage plan of the PM
+    r = padm.patch(f"/api/projects/OPS/sprints/{stage['id']}", json={"start_date": _d(1), "end_date": _d(5)},
+                   headers=RU)
+    assert r.status_code == 403 and "руководитель проекта" in r.json()["detail"]
+    assert padm.patch(f"/api/projects/OPS/sprints/{stage['id']}", json={"goal": "Spec"}).status_code == 200
+    r = pm.patch(f"/api/projects/OPS/sprints/{stage['id']}", json={"start_date": _d(1), "end_date": _d(5)})
+    assert r.status_code == 200, r.text
+    entry = admin.get("/api/portfolio/audit?project=OPS&entity=stage").json()[0]
+    assert entry["changes"]["end_date"] == [None, _d(5)]
+    # contractor tax ids in the contracts of a project: portfolio-wide roles only
+    c = _contractor(fin, tax_id="123456789012")
+    _contract(fin, c, "100")
+    assert fin.get("/api/portfolio/projects/OPS/contracts").json()[0]["contractor_tax_id"] == "123456789012"
+    for who in (pm, padm):
+        rows = who.get("/api/portfolio/projects/OPS/contracts").json()
+        assert rows[0]["contractor_name"] and rows[0]["contractor_tax_id"] is None

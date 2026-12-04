@@ -170,7 +170,11 @@ export function Contractors() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const file = useRef<HTMLInputElement>(null);
-  const load = useCallback(() => { api.pfContractors(q).then(setRows).catch(() => setRows([])); }, [q]);
+  const seq = useRef(0); // only the latest request may set the rows
+  const load = useCallback(() => {
+    const n = ++seq.current;
+    api.pfContractors(q).then((r) => { if (n === seq.current) setRows(r); }).catch(() => { if (n === seq.current) setRows([]); });
+  }, [q]);
   useEffect(() => { const id = setTimeout(load, q ? 200 : 0); return () => clearTimeout(id); }, [load, q]);
   const fin = !!me?.can.finance;
   async function upload(f: File) {

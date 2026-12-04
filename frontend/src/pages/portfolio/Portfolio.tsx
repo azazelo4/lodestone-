@@ -66,8 +66,10 @@ function Board() {
   const [data, setData] = useState<BoardData | null>(null);
   const [open, setOpen] = useState<BoardData["rows"][number] | null>(null);
   useEffect(() => {
-    const id = setTimeout(() => api.pfBoard({ ...f, q: q.trim() || undefined }).then(setData).catch(() => setData(null)), q ? 200 : 0);
-    return () => clearTimeout(id);
+    let live = true; // a late answer for an older search or filter must not replace the current one
+    const id = setTimeout(() => api.pfBoard({ ...f, q: q.trim() || undefined })
+      .then((d) => { if (live) setData(d); }).catch(() => { if (live) setData(null); }), q ? 200 : 0);
+    return () => { live = false; clearTimeout(id); };
   }, [f, q]);
   const width = Math.max(0, ...(data?.rows ?? []).map((r) => r.stages.length));
   const sameTemplate = data && new Set(data.rows.map((r) => r.template_id)).size === 1;

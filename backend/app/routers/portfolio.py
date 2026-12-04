@@ -639,7 +639,11 @@ def _contract_refs(db: Session, project: Project, data: dict, tr: pf.Tr):
 @router.get("/projects/{key}/contracts")
 def project_contracts(key: str, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     project, _ = pf.load_project(db, key, user, pf.Tr(request))
-    return _contracts(db, project)
+    out = _contracts(db, project)
+    if pf.global_rank(db, user) < OBSERVER:  # tax ids are for portfolio-wide roles, as in the contractor registry
+        for r in out:
+            r["contractor_tax_id"] = None
+    return out
 
 
 @router.post("/projects/{key}/contracts", status_code=201)
