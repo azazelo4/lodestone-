@@ -743,3 +743,207 @@ class FinanceSummary(BaseModel):
     cycles: list[FinanceBucket]
     issues: list[FinanceBucket]
     categories: list[FinanceBucket]
+
+
+# ---------- project portfolio
+def _money(**kw):
+    return Field(ge=0, max_digits=16, decimal_places=2, **kw)
+
+
+class BudgetRowIn(BaseModel):
+    module_id: uuid.UUID | None = None
+    need_amount: Decimal = _money(default=Decimal(0))
+    approved_amount: Decimal = _money(default=Decimal(0))
+    decision_needed: str = Field(default="", max_length=1000)
+    comment: str = Field(default="", max_length=1000)
+
+
+class BudgetIn(BaseModel):
+    rows: list[BudgetRowIn] = Field(max_length=500)
+
+
+class FundingIn(BaseModel):
+    """None = automatic. Fields left out stay as they are."""
+    fin_status: str | None = Field(default=None, pattern=r"^(na|review|planned|full|partial|paused|stopped)$")
+    fin_status_note: str | None = Field(default=None, max_length=500)
+    fin_source: str | None = Field(default=None, pattern=r"^(na|budget|rnd|invest|clarify)$")
+
+
+class ControlIn(BaseModel):
+    on_control: bool
+
+
+class StageConfigIn(BaseModel):
+    stage_control: bool | None = None  # None = by the scope mode
+    template_id: uuid.UUID | None = None  # None = by label, else the default
+    labels: list[str] | None = Field(default=None, max_length=30)
+
+
+class StageOverrideIn(BaseModel):
+    plan_date: date | None = None
+    fact_date: date | None = None
+    skipped: bool = False
+    note: str = Field(default="", max_length=1000)
+
+
+class StageCycleIn(BaseModel):
+    start_date: date | None = None
+    end_date: date | None = None
+
+
+class DecisionIn(BaseModel):
+    blocker: str | None = Field(default=None, pattern=r"^(none|medium|high)$")
+    problem: str | None = Field(default=None, max_length=4000)
+    decision_needed: str | None = Field(default=None, max_length=4000)
+    start_date: date | None = None
+    direction_id: uuid.UUID | None = None
+    customer_id: uuid.UUID | None = None
+
+
+class DeputyIn(BaseModel):
+    user_id: uuid.UUID
+
+
+class ContractorIn(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    tax_id: str | None = Field(default=None, max_length=40)
+    external_id: str | None = Field(default=None, max_length=100)
+    contact: str = Field(default="", max_length=1000)
+    note: str = Field(default="", max_length=2000)
+    is_active: bool = True
+
+
+class ContractorPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=300)
+    tax_id: str | None = Field(default=None, max_length=40)
+    external_id: str | None = Field(default=None, max_length=100)
+    contact: str | None = Field(default=None, max_length=1000)
+    note: str | None = Field(default=None, max_length=2000)
+    is_active: bool | None = None
+
+
+class ContractIn(BaseModel):
+    module_id: uuid.UUID | None = None
+    contractor_id: uuid.UUID
+    number: str = Field(min_length=1, max_length=100)
+    signed_on: date | None = None
+    ends_on: date | None = None
+    amount: Decimal = _money(default=Decimal(0))
+    vat_included: bool = True
+    status: str = Field(default="draft", pattern=r"^(draft|review|signed|done|terminated)$")
+    comment: str = Field(default="", max_length=2000)
+
+    @field_validator("number")
+    @classmethod
+    def _number(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("number cannot be empty")
+        return v.strip()
+
+
+class ContractPatch(BaseModel):
+    module_id: uuid.UUID | None = None
+    contractor_id: uuid.UUID | None = None
+    number: str | None = Field(default=None, min_length=1, max_length=100)
+    signed_on: date | None = None
+    ends_on: date | None = None
+    amount: Decimal | None = _money(default=None)
+    vat_included: bool | None = None
+    status: str | None = Field(default=None, pattern=r"^(draft|review|signed|done|terminated)$")
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class PaymentIn(BaseModel):
+    paid_on: date
+    amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+    comment: str = Field(default="", max_length=500)
+
+
+class StageDefIn(BaseModel):
+    id: uuid.UUID | None = None
+    name: str = Field(min_length=1, max_length=100)
+    rule: str | None = Field(default=None, pattern=r"^(need|approved|contract)$")
+    weight: Decimal | None = Field(default=None, gt=0, max_digits=6, decimal_places=3)
+    is_active: bool = True
+
+
+class TemplateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    label: str | None = Field(default=None, max_length=60)
+    is_default: bool = False
+    is_active: bool = True
+    position: int = 0
+    stages: list[StageDefIn] = Field(default=[], max_length=50)
+
+
+class EnableAllIn(BaseModel):
+    template_id: uuid.UUID | None = None
+
+
+class PortfolioSettingsIn(BaseModel):
+    scope_mode: str = Field(pattern=r"^(all|label)$")
+    scope_label: str = Field(default="", max_length=60)
+    currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    tax_id_label: str = Field(default="Tax ID", min_length=1, max_length=30)
+    control_name: str = Field(default="", max_length=100)
+    review_name: str = Field(default="", max_length=100)
+    report_lang: str = Field(default="en", pattern=r"^(en|ru)$")
+
+
+class DictIn(BaseModel):
+    kind: str = Field(pattern=r"^(direction|customer)$")
+    name: str = Field(min_length=1, max_length=200)
+
+
+class DictPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    is_active: bool | None = None
+
+
+class RequestIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    pm_id: uuid.UUID | None = None
+    direction_id: uuid.UUID | None = None
+    customer_id: uuid.UUID | None = None
+    labels: list[str] = Field(default=[], max_length=30)
+    justification: str = Field(default="", max_length=10000)
+    need_estimate: Decimal | None = _money(default=None)
+
+
+class RequestPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    pm_id: uuid.UUID | None = None
+    direction_id: uuid.UUID | None = None
+    customer_id: uuid.UUID | None = None
+    labels: list[str] | None = Field(default=None, max_length=30)
+    justification: str | None = Field(default=None, max_length=10000)
+    need_estimate: Decimal | None = _money(default=None)
+
+
+class RequestStatusIn(BaseModel):
+    status: str = Field(pattern=r"^(draft|review|approved|rejected)$")
+
+
+class RequestProjectIn(BaseModel):
+    key: str
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    is_private: bool = True
+
+    @field_validator("key")
+    @classmethod
+    def _key(cls, v: str) -> str:
+        v = v.strip().upper()
+        if not KEY_RE.match(v):
+            raise ValueError("key: 2-10 Latin letters/digits, starting with a letter")
+        return v
+
+
+class AccessIn(BaseModel):
+    user_id: uuid.UUID
+    role: str = Field(pattern=r"^(portfolio_admin|financier|observer)$")
+
+
+class AccessGroupIn(BaseModel):
+    group: str = Field(min_length=1, max_length=500)
+    role: str = Field(pattern=r"^(portfolio_admin|financier|observer)$")
+    provider_id: uuid.UUID | None = None

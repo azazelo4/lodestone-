@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from . import delivery, importers, providers
+from . import delivery, importers, portfolio, providers
 from .config import get_settings
 from .db import engine, session_factory
 from .models import User, utcnow
@@ -27,6 +27,9 @@ from .routers import (
     setup,
     users,
 )
+from .routers import (
+    portfolio as portfolio_api,
+)
 from .security import hash_password
 
 log = logging.getLogger("lodestone")
@@ -36,6 +39,7 @@ def bootstrap():
     """Builtin roles, sign-in providers / setup wizard state, then the break-glass admin."""
     with session_factory()() as db:
         providers.bootstrap(db)
+        portfolio.bootstrap(db)
     bootstrap_admin()
 
 
@@ -77,7 +81,8 @@ app = FastAPI(title="Lodestone", version="0.1.0", lifespan=lifespan, docs_url="/
               openapi_url="/api/openapi.json", redoc_url=None)
 
 for r in (auth.router, setup.router, admin.router, users.router, projects.router, issues.router,
-          notifications.router, planning.router, docs.router, imports.router, finance.router, attachments.router):
+          notifications.router, planning.router, docs.router, imports.router, finance.router, attachments.router,
+          portfolio_api.router):
     app.include_router(r)
 
 
