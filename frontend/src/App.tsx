@@ -9,6 +9,8 @@ import IssuePage from "./pages/IssuePage";
 import Login from "./pages/Login";
 import MyNotifications from "./pages/MyNotifications";
 import MyWork from "./pages/MyWork";
+import Portfolio, { PortfolioProvider } from "./pages/portfolio/Portfolio";
+import { usePf } from "./pages/portfolio/common";
 import ProjectView from "./pages/ProjectView";
 import Setup from "./pages/Setup";
 
@@ -27,6 +29,7 @@ export const useSession = () => {
 
 function Shell() {
   const { user, projects, signOut } = useSession();
+  const { me: pf } = usePf();
   const { t, lang, setLang } = useT();
   const [creating, setCreating] = useState(false);
   const nav = useNavigate();
@@ -36,6 +39,7 @@ function Shell() {
         <div className="brand"><Logo /> {t("app.name")}</div>
         <nav aria-label="Main">
           <NavLink to="/my" className={({ isActive }) => `navlink${isActive ? " active" : ""}`}>{t("nav.my")}</NavLink>
+          {pf?.visible && <NavLink to="/portfolio" className={({ isActive }) => `navlink${isActive ? " active" : ""}`}>{t("nav.portfolio")}</NavLink>}
           {ADMIN_PERMS.some((p) => user.permissions.includes(p)) && (
             <NavLink to="/admin" className={({ isActive }) => `navlink${isActive ? " active" : ""}`}>{t("nav.admin")}</NavLink>
           )}
@@ -93,17 +97,20 @@ function Authed({ user, setUser }: { user: Me; setUser: (u: Me | null) => void }
   if (projects === null) return null;
   return (
     <SessionCtx.Provider value={value}>
+      <PortfolioProvider>
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<Navigate to={projects[0] ? `/p/${projects[0].key}` : "/my"} replace />} />
           <Route path="my" element={<MyWork />} />
           <Route path="settings/notifications" element={<MyNotifications />} />
           <Route path="p/:key/*" element={<ProjectView />} />
+          <Route path="portfolio/*" element={<Portfolio />} />
           <Route path="i/:issueKey" element={<IssuePage />} />
           <Route path="admin/*" element={<Admin />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
+      </PortfolioProvider>
     </SessionCtx.Provider>
   );
 }

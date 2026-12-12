@@ -9,7 +9,7 @@ import ChannelsEditor from "./ChannelsEditor";
 
 const CATS: Category[] = ["backlog", "todo", "in_progress", "done", "cancelled"];
 
-function UserSearch({ exclude, onPick }: { exclude: string[]; onPick: (u: UserBrief) => void }) {
+export function UserSearch({ exclude, onPick }: { exclude: string[]; onPick: (u: UserBrief) => void }) {
   const { t } = useT();
   const [q, setQ] = useState("");
   const [res, setRes] = useState<UserBrief[]>([]);

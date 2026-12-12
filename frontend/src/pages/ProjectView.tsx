@@ -10,6 +10,9 @@ import { useT } from "../i18n";
 import Analytics from "./Analytics";
 import Docs from "./Docs";
 import Finance from "./Finance";
+import { usePf } from "./portfolio/common";
+import ProjectPortfolio from "./portfolio/ProjectPortfolio";
+import { useSession } from "../App";
 import { Cycles, Modules } from "./Planning";
 
 export interface ProjectData {
@@ -31,6 +34,8 @@ export function projectData(project: Project, members: Member[], labels: Label[]
 export default function ProjectView() {
   const { key = "" } = useParams();
   const { t } = useT();
+  const { me: pf } = usePf();
+  const { user } = useSession();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<ProjectData | null>(null);
   const [missing, setMissing] = useState(false);
@@ -99,6 +104,8 @@ export default function ProjectView() {
           <NavLink to={`/p/${project.key}/analytics`} className={tab}>{t("view.analytics")}</NavLink>
           <NavLink to={`/p/${project.key}/docs`} className={tab}>{t("view.docs")}</NavLink>
           {(data.can("finance.view") || data.can("finance.manage")) && <NavLink to={`/p/${project.key}/finance`} className={tab}>{t("view.finance")}</NavLink>}
+          {(pf?.can.view || pf?.manages || project.lead?.id === user.id || data.can("finance.view") || data.can("finance.manage")) && (
+            <NavLink to={`/p/${project.key}/portfolio`} className={tab}>{t("view.portfolio")}</NavLink>)}
           {(data.can("project.manage") || data.can("members.manage")) && <NavLink to={`/p/${project.key}/settings`} className={tab}>{t("view.settings")}</NavLink>}
         </nav>
         <span className="spacer" />
@@ -115,6 +122,7 @@ export default function ProjectView() {
         <Route path="modules/*" element={<div className="content"><Modules data={data} reload={loadProject} tick={planTick} onOpen={openIssue}
                                                                           onNewIssue={(d) => newIssue(null, d)} /></div>} />
         <Route path="docs/*" element={<div className="content"><Docs data={data} /></div>} />
+        <Route path="portfolio" element={<div className="content"><ProjectPortfolio projectKey={project.key} /></div>} />
         <Route path="finance" element={<div className="content"><Finance data={data} tick={planTick} /></div>} />
         <Route path="analytics" element={<div className="content"><Analytics data={data} tick={planTick} /></div>} />
         <Route path="*" element={

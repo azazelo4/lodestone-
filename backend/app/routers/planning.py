@@ -2,11 +2,11 @@
 import uuid
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
-from .. import progress, rbac
+from .. import portfolio, progress, rbac
 from ..db import get_db
 from ..deps import current_user, project_for
 from ..models import CLOSED, Activity, Issue, Module, Project, Sprint, State, User, issue_modules, utcnow
@@ -93,11 +93,16 @@ def add_cycle(key: str, body: SprintIn, db: Session = Depends(get_db), user: Use
 
 
 @router.patch("/{key}/sprints/{cycle_id}", response_model=SprintOut)
-def patch_cycle(key: str, cycle_id: uuid.UUID, body: SprintPatch, db: Session = Depends(get_db),
+def patch_cycle(key: str, cycle_id: uuid.UUID, body: SprintPatch, request: Request, db: Session = Depends(get_db),
                 user: User = Depends(current_user)):
     p, _ = project_for(db, key, user, rbac.SPRINTS_MANAGE)
     sp = _cycle(db, p, cycle_id)
     data = body.model_dump(exclude_unset=True)
+    dates = ("start_date", "end_date")
+    stage = any(k in data for k in dates) and portfolio.is_live_stage_cycle(db, sp)
+    if stage and portfolio.project_rank(db, p, user) < portfolio.PM:
+        portfolio.Tr(request).fail(403, "stage_dates_pm")
+    before = portfolio.snapshot(sp, dates) if stage else None
     start, end = data.get("start_date", sp.start_date), data.get("end_date", sp.end_date)
     _check_dates(start, end, "Cycle")
     if not data.get("closed", sp.closed):
@@ -106,14 +111,23 @@ def patch_cycle(key: str, cycle_id: uuid.UUID, body: SprintPatch, db: Session = 
         sp.closed_at = utcnow() if data["closed"] else None
     for k, v in data.items():
         setattr(sp, k, v)
+    if stage:  # the same journal entry as the portfolio stage plan route
+        changes = portfolio.diff(before, portfolio.snapshot(sp, dates))
+        if changes:
+            changes["stage"] = [sp.name, sp.name]
+            portfolio.audit(db, user, "stage", sp.stage_def_id, "update", changes, p.id)
     db.commit()
     return _cycle_out(sp, progress.grouped(db, Issue.sprint_id, [Issue.sprint_id == sp.id]).get(sp.id))
 
 
 @router.delete("/{key}/sprints/{cycle_id}", status_code=204)
-def delete_cycle(key: str, cycle_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def delete_cycle(key: str, cycle_id: uuid.UUID, request: Request, db: Session = Depends(get_db),
+                 user: User = Depends(current_user)):
     p, _ = project_for(db, key, user, rbac.SPRINTS_MANAGE)
-    db.delete(_cycle(db, p, cycle_id))  # issues stay, without a cycle (FK SET NULL)
+    sp = _cycle(db, p, cycle_id)
+    if portfolio.is_live_stage_cycle(db, sp):  # it would come back at once, without its planned dates
+        portfolio.Tr(request).fail(409, "stage_cycle_in_use")
+    db.delete(sp)  # issues stay, without a cycle (FK SET NULL)
     db.commit()
 
 

@@ -13,6 +13,7 @@ import uuid
 from sqlalchemy import and_, exists, func, or_, select, true
 from sqlalchemy.orm import Session
 
+from .config import get_settings
 from .models import GroupBinding, Project, ProjectMember, Role, User, UserGroup, UserRole
 
 # ---------- catalog
@@ -39,8 +40,14 @@ TIME_LOG = "time.log"
 ATTACHMENTS_UPLOAD = "attachments.upload"
 FINANCE_VIEW = "finance.view"
 FINANCE_MANAGE = "finance.manage"
+# project portfolio (portfolio.py): observer < financier < portfolio admin; project managers get their rights
+# from being the project lead or a deputy, not from a permission
+PORTFOLIO_VIEW = "portfolio.view"
+PORTFOLIO_FINANCE = "portfolio.finance"
+PORTFOLIO_ADMIN = "portfolio.admin"
 
-GLOBAL_PERMISSIONS = [USERS_MANAGE, ROLES_MANAGE, AUTH_MANAGE, NOTIFICATIONS_MANAGE, IMPORTS_RUN, PROJECTS_CREATE]
+GLOBAL_PERMISSIONS = [USERS_MANAGE, ROLES_MANAGE, AUTH_MANAGE, NOTIFICATIONS_MANAGE, IMPORTS_RUN, PROJECTS_CREATE,
+                      PORTFOLIO_VIEW, PORTFOLIO_FINANCE, PORTFOLIO_ADMIN]
 PROJECT_PERMISSIONS = [PROJECT_READ, PROJECT_MANAGE, MEMBERS_MANAGE, ISSUES_CREATE, ISSUES_EDIT, ISSUES_DELETE,
                        COMMENTS_CREATE, COMMENTS_MODERATE, LABELS_MANAGE, SPRINTS_MANAGE, MODULES_MANAGE, DOCS_EDIT,
                        TIME_LOG, ATTACHMENTS_UPLOAD, FINANCE_VIEW, FINANCE_MANAGE]
@@ -55,7 +62,21 @@ BUILTIN_ROLES = {
     "member": ("project", "Member", MEMBER_PERMS),
     "viewer": ("project", "Viewer", [PROJECT_READ]),
     "user": ("global", "User", [PROJECTS_CREATE]),  # default: every signed-in user has it
+    "portfolio_admin": ("global", "Portfolio admin", [PORTFOLIO_VIEW, PORTFOLIO_FINANCE, PORTFOLIO_ADMIN]),
+    "financier": ("global", "Financier", [PORTFOLIO_VIEW, PORTFOLIO_FINANCE]),
+    "observer": ("global", "Observer", [PORTFOLIO_VIEW]),
 }
+# initial portfolio roles from configuration: LODESTONE_PORTFOLIO_ADMINS / _FINANCIERS / _OBSERVERS (usernames)
+CONFIG_ROLES = (("portfolio_admins", "portfolio_admin"), ("portfolio_financiers", "financier"),
+                ("portfolio_observers", "observer"))
+
+
+def config_roles(username: str) -> list[str]:
+    """Builtin role keys the configuration gives to this username."""
+    s = get_settings()
+    name = username.lower()
+    return [role for attr, role in CONFIG_ROLES
+            if name in {u.strip().lower() for u in getattr(s, attr).split(",") if u.strip()}]
 DEFAULT_PROJECT_ROLE = "member"
 LOCKED_ROLES = {"admin"}  # permissions cannot be edited: a project must always have a way to be managed
 
@@ -93,7 +114,10 @@ def global_permissions(db: Session, user: User) -> set[str]:
     via_group = select(GroupBinding.role_id).where(GroupBinding.project_id.is_(None), _group_match(user))
     roles = db.scalars(select(Role).where(Role.scope == "global", or_(
         Role.is_default.is_(True), Role.id.in_(direct), Role.id.in_(via_group)))).all()
-    return _perms_of(roles)
+    perms = _perms_of(roles)
+    for key in config_roles(user.username):
+        perms.update(BUILTIN_ROLES[key][2])
+    return perms
 
 
 def project_permissions(db: Session, project: Project, user: User, global_perms: set[str] | None = None) -> set[str]:
