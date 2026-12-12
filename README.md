@@ -171,6 +171,10 @@ LODESTONE_LDAP_NESTED_GROUPS=true
 
 The service account only needs read access to users and groups. User passwords go straight to the domain controller in a bind and are never stored. If users sign in with `user@corp.local`, use the filter `(|(sAMAccountName={username})(userPrincipalName={username}))`.
 
+### Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability, what protections are built in, and a hardening checklist. Settings worth knowing: `LOGIN_MAX_FAILURES` / `LOGIN_MAX_FAILURES_IP` (lockout per name and per address), `SESSION_HOURS`, `FORWARDED_ALLOW_IPS` (who may set `X-Forwarded-For`; `*` by default, fine when only the ingress reaches the app). Sessions live on the server: signing out ends a session everywhere, and **Administration → Users → End all sessions** signs a person out on every device.
+
 ## Kubernetes (Helm)
 
 Step-by-step guide: [docs/deploy-kubernetes.md](docs/deploy-kubernetes.md) (на русском: [docs/deploy-kubernetes.ru.md](docs/deploy-kubernetes.ru.md)). An example production values file is in [deploy/examples/values-prod.yaml](deploy/examples/values-prod.yaml). In short:

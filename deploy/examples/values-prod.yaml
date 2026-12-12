@@ -45,6 +45,9 @@ notifications:
     from: Lodestone <tracker@corp.local>
   allowPrivateWebhooks: true            # messengers inside the corporate network (Mattermost, Rocket.Chat)
 
+networkPolicy:
+  enabled: true            # only ingress-nginx reaches the pods
+
 attachments:
   maxMb: 25
   storage: s3            # or local + a ReadWriteMany volume (persistence.storageClass)

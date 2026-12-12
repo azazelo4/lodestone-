@@ -88,7 +88,8 @@ class Settings(BaseSettings):
     s3_prefix: str = "attachments/"
     s3_path_style: bool = True  # MinIO and Ceph want path-style URLs
 
-    login_max_failures: int = 5
+    login_max_failures: int = 5  # per user name: locks that name for login_lock_minutes
+    login_max_failures_ip: int = 30  # per client address: stops password spraying across many names
     login_lock_minutes: int = 5
 
 

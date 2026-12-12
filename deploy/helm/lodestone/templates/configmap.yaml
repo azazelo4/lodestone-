@@ -41,6 +41,7 @@ data:
   LODESTONE_SMTP_USERNAME: {{ .Values.notifications.smtp.username | quote }}
   LODESTONE_SMTP_FROM: {{ .Values.notifications.smtp.from | quote }}
   LODESTONE_WEBHOOK_ALLOW_PRIVATE: {{ .Values.notifications.allowPrivateWebhooks | quote }}
+  LODESTONE_FORWARDED_ALLOW_IPS: {{ .Values.forwardedAllowIps | quote }}
   LODESTONE_ATTACHMENTS_STORAGE: {{ .Values.attachments.storage | quote }}
   LODESTONE_ATTACHMENTS_DIR: /data/attachments
   LODESTONE_ATTACHMENTS_MAX_MB: {{ .Values.attachments.maxMb | quote }}

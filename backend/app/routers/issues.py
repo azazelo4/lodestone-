@@ -378,7 +378,8 @@ def _comment(db: Session, comment_id: uuid.UUID, user: User) -> Comment:
     perms = rbac.project_permissions(db, project, user)
     if rbac.PROJECT_READ not in perms:
         raise HTTPException(404, "Comment not found")
-    if c.author_id != user.id and rbac.COMMENTS_MODERATE not in perms:
+    own = c.author_id == user.id and rbac.COMMENTS_CREATE in perms  # e.g. not after being made a viewer
+    if not own and rbac.COMMENTS_MODERATE not in perms:
         raise HTTPException(403, "You can only change your own comments")
     return c
 

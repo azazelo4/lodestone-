@@ -2,6 +2,7 @@ import logging
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -81,14 +82,51 @@ for r in (auth.router, setup.router, admin.router, users.router, projects.router
     app.include_router(r)
 
 
+UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+# the web UI: own scripts only; inline styles for React style={...}; images also from https (imported pages)
+APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+           "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
+           "base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+API_CSP = "default-src 'none'; frame-ancestors 'none'"
+
+
+def _same_origin(request: Request) -> bool:
+    """Browsers say where a request comes from. Writes from another site, sibling subdomains of a corporate domain
+    included (SameSite=Lax cookies reach those), are refused. Clients without these headers (curl, scripts) pass."""
+    site = request.headers.get("sec-fetch-site")
+    if site in ("cross-site", "same-site"):
+        return False
+    origin = request.headers.get("origin")
+    if origin is None:
+        return True
+    own = {urlsplit(get_settings().base_url)._replace(path="", query="", fragment="").geturl().rstrip("/")}
+    host = request.headers.get("host")
+    if host:
+        own |= {f"http://{host}", f"https://{host}"}
+    return origin.rstrip("/") in own
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    path = request.url.path
+    if request.method in UNSAFE and path.startswith("/api/") and not _same_origin(request):
+        return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
     resp = await call_next(request)
-    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    resp.headers.setdefault("Referrer-Policy", "same-origin")
-    resp.headers.setdefault("X-Frame-Options", "DENY")
-    if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/docs"):
-        resp.headers.setdefault("Cache-Control", "no-store")
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "same-origin")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if get_settings().cookie_secure:
+        h.setdefault("Strict-Transport-Security", "max-age=31536000")
+    if path.startswith("/api/docs") or path == "/api/openapi.json":
+        pass  # Swagger UI loads its own scripts
+    elif path.startswith("/api/"):
+        h.setdefault("Cache-Control", "no-store")
+        h.setdefault("Content-Security-Policy", API_CSP)
+    else:
+        h.setdefault("Content-Security-Policy", APP_CSP)
     return resp
 
 

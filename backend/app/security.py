@@ -23,16 +23,20 @@ def verify_password(password: str, hashed: str | None) -> bool:
         return False
 
 
-def create_token(user_id: uuid.UUID) -> str:
-    s = get_settings()
+def create_token(user_id: uuid.UUID, session_id: uuid.UUID, expires: datetime) -> str:
     now = datetime.now(timezone.utc)
-    return jwt.encode({"sub": str(user_id), "iat": now, "exp": now + timedelta(hours=s.session_hours)},
-                      s.secret_key, algorithm=ALG)
+    return jwt.encode({"sub": str(user_id), "jti": str(session_id), "iat": now, "exp": expires},
+                      get_settings().secret_key, algorithm=ALG)
 
 
-def decode_token(token: str) -> uuid.UUID | None:
+def decode_token(token: str) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """(user id, session id) of a valid token. Tokens from before server-side sessions have no jti: refused."""
     try:
-        data = jwt.decode(token, get_settings().secret_key, algorithms=[ALG])
-        return uuid.UUID(data["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
+        data = jwt.decode(token, get_settings().secret_key, algorithms=[ALG], options={"require": ["exp", "jti"]})
+        return uuid.UUID(data["sub"]), uuid.UUID(data["jti"])
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None
+
+
+def session_expiry() -> datetime:
+    return datetime.now(timezone.utc) + timedelta(hours=get_settings().session_hours)
